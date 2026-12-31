@@ -20,6 +20,7 @@ import androidx.compose.material.icons.outlined.PhotoSizeSelectLarge
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material.icons.outlined.RestoreFromTrash
 import androidx.compose.material.icons.outlined.VideoCall
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -116,7 +117,8 @@ object ToolRegistry {
         StudioTool("sub_qr_create", "Tạo mã QR", "Tạo QR", Icons.Outlined.QrCode2, ToolStatus.READY, TAB_QR, "create", "QR & Tiện ích", listOf("qr", "tao qr", "logo")),
         StudioTool("sub_qr_camera", "Quét QR camera", "Quét camera", Icons.Outlined.CameraAlt, ToolStatus.READY, TAB_QR, "camera", "QR & Tiện ích", listOf("qr", "camera", "quet camera", "scan")),
         StudioTool("sub_qr_scan", "Quét QR từ ảnh", "Quét ảnh", Icons.Outlined.QrCodeScanner, ToolStatus.READY, TAB_QR, "scan", "QR & Tiện ích", listOf("qr", "scan", "quet anh")),
-        StudioTool("sub_duplicates", "Quét tệp trùng", "Lọc trùng", Icons.Outlined.CleaningServices, ToolStatus.READY, TAB_DUPLICATES, null, "QR & Tiện ích", listOf("trung", "duplicate", "don rac", "xoa trung", "anh trung", "video trung")),
+        StudioTool("sub_duplicates", "Quét tệp trùng", "Lọc trùng", Icons.Outlined.CleaningServices, ToolStatus.READY, TAB_DUPLICATES, "duplicates", "QR & Tiện ích", listOf("trung", "duplicate", "don rac", "xoa trung", "anh trung", "video trung")),
+        StudioTool("sub_trash", "Thùng rác", "Thùng rác", Icons.Outlined.RestoreFromTrash, ToolStatus.READY, TAB_DUPLICATES, "trash", "QR & Tiện ích", listOf("thung rac", "trash", "xoa vinh vien", "anh da xoa", "don thung rac")),
         StudioTool("ai_remove_bg", "Xóa nền AI", "Xóa nền AI", Icons.Outlined.AutoFixHigh, ToolStatus.SOON, "ai_remove_bg", null, "QR & Tiện ích", listOf("xoa nen", "remove bg", "ai"))
     )
 
@@ -135,7 +137,7 @@ object ToolRegistry {
     fun findHub(id: String): StudioTool {
         val resolved = resolveHubId(id)
         if (resolved == TAB_DUPLICATES) {
-            return searchableEntries.first { it.id == "sub_duplicates" }
+            return searchableEntries.first { it.id == "sub_duplicates" }.copy(title = "Dọn dẹp")
         }
         return primaryHubs.first { it.id == resolved }
     }

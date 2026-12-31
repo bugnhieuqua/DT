@@ -189,6 +189,7 @@ class MainActivity : ComponentActivity() {
                         ToolRegistry.TAB_VIDEO -> videoHubViewModel.applyModeHint(hint)
                         ToolRegistry.TAB_IMAGE_PDF -> imagePdfViewModel.applyModeHint(hint)
                         ToolRegistry.TAB_QR -> qrViewModel.applyModeHint(hint)
+                        ToolRegistry.TAB_DUPLICATES -> duplicateViewModel.applyModeHint(hint)
                     }
                 }
                 scope.launch { prefsRepo.setLastTabId(activeHubId) }

@@ -29,21 +29,25 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.InsertDriveFile
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.RestoreFromTrash
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,6 +68,9 @@ import com.example.core.DuplicateCategory
 import com.example.core.DuplicateFinderCore
 import com.example.core.DuplicateGroup
 import com.example.core.ScannedDuplicateFile
+import com.example.core.TrashCategory
+import com.example.core.TrashCore
+import com.example.core.TrashedItem
 import com.example.core.VideoAdvisor
 import com.example.ui.components.StudioDropdownField
 import com.example.ui.components.StudioFlatSection
@@ -80,7 +87,13 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+enum class CleanupMode(val label: String, val hint: String) {
+    DUPLICATES("Tệp trùng", "duplicates"),
+    TRASH("Thùng rác", "trash")
+}
+
 data class DuplicateFinderUiState(
+    val mode: CleanupMode = CleanupMode.DUPLICATES,
     val isScanning: Boolean = false,
     val scannedCount: Int = 0,
     val progressDone: Int = 0,
@@ -89,7 +102,12 @@ data class DuplicateFinderUiState(
     val groups: List<DuplicateGroup> = emptyList(),
     val selectedToDelete: Set<Uri> = emptySet(),
     val hasScanned: Boolean = false,
-    val addedFolderLabels: List<String> = emptyList()
+    val addedFolderLabels: List<String> = emptyList(),
+    val isLoadingTrash: Boolean = false,
+    val hasLoadedTrash: Boolean = false,
+    val trashFilter: TrashCategory = TrashCategory.ALL,
+    val trashItems: List<TrashedItem> = emptyList(),
+    val selectedTrashUris: Set<Uri> = emptySet()
 )
 
 class DuplicateFinderViewModel(application: Application) : AndroidViewModel(application) {
@@ -100,7 +118,63 @@ class DuplicateFinderViewModel(application: Application) : AndroidViewModel(appl
     private val _state = MutableStateFlow(DuplicateFinderUiState())
     val state: StateFlow<DuplicateFinderUiState> = _state.asStateFlow()
 
+    fun applyModeHint(hint: String?) {
+        when (hint) {
+            "trash" -> onModeSelected(CleanupMode.TRASH)
+            "duplicates" -> onModeSelected(CleanupMode.DUPLICATES)
+        }
+    }
+
+    fun onModeSelected(mode: CleanupMode) = _state.update { it.copy(mode = mode) }
     fun onFilterChanged(cat: DuplicateCategory) = _state.update { it.copy(filter = cat) }
+    fun onTrashFilterChanged(cat: TrashCategory) = _state.update { it.copy(trashFilter = cat) }
+
+    fun onToggleTrashUri(uri: Uri) {
+        _state.update { cur ->
+            val next = if (uri in cur.selectedTrashUris) cur.selectedTrashUris - uri else cur.selectedTrashUris + uri
+            cur.copy(selectedTrashUris = next)
+        }
+    }
+
+    fun onSelectAllVisibleTrash(uris: List<Uri>, selectAll: Boolean) {
+        _state.update { cur ->
+            val next = if (selectAll) cur.selectedTrashUris + uris else cur.selectedTrashUris - uris.toSet()
+            cur.copy(selectedTrashUris = next)
+        }
+    }
+
+    fun loadTrash(onMessage: (String) -> Unit, silent: Boolean = false) {
+        if (!TrashCore.isSupported()) {
+            _state.update { it.copy(hasLoadedTrash = true, isLoadingTrash = false, trashItems = emptyList()) }
+            return
+        }
+        _state.update { it.copy(isLoadingTrash = true) }
+        viewModelScope.launch {
+            val items = withContext(Dispatchers.IO) { TrashCore.queryTrashedItems(app) }
+            _state.update {
+                it.copy(
+                    isLoadingTrash = false,
+                    hasLoadedTrash = true,
+                    trashItems = items,
+                    selectedTrashUris = it.selectedTrashUris.intersect(items.map { x -> x.uri }.toSet())
+                )
+            }
+            if (!silent) {
+                if (items.isEmpty()) onMessage("Thùng rác hệ thống đang trống")
+                else onMessage("Tìm thấy ${items.size} mục trong thùng rác")
+            }
+        }
+    }
+
+    fun removeTrashUris(removed: Set<Uri>) {
+        if (removed.isEmpty()) return
+        _state.update { cur ->
+            cur.copy(
+                trashItems = cur.trashItems.filterNot { it.uri in removed },
+                selectedTrashUris = cur.selectedTrashUris - removed
+            )
+        }
+    }
 
     fun onToggleUri(uri: Uri) {
         _state.update { cur ->
@@ -204,6 +278,8 @@ fun DuplicateFinderScreen(
 
     var pendingSafDelete by remember { mutableStateOf<List<ScannedDuplicateFile>>(emptyList()) }
     var pendingMediaDeleteUris by remember { mutableStateOf<Set<Uri>>(emptySet()) }
+    var pendingTrashActionIsRestore by remember { mutableStateOf(false) }
+    var pendingTrashUris by remember { mutableStateOf<Set<Uri>>(emptySet()) }
 
     val requiredPerms = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -218,8 +294,18 @@ fun DuplicateFinderScreen(
     }
 
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        if (hasMediaPerms()) viewModel.onScan(onShowMessage)
-        else onShowMessage("Cần cấp quyền đọc Ảnh/Video để quét trùng")
+        if (hasMediaPerms()) {
+            if (state.mode == CleanupMode.TRASH) viewModel.loadTrash(onShowMessage)
+            else viewModel.onScan(onShowMessage)
+        } else {
+            onShowMessage("Cần cấp quyền đọc Ảnh/Video để quét")
+        }
+    }
+
+    LaunchedEffect(state.mode) {
+        if (state.mode == CleanupMode.TRASH && !state.hasLoadedTrash && !state.isLoadingTrash && TrashCore.isSupported()) {
+            if (hasMediaPerms()) viewModel.loadTrash(onShowMessage, silent = true)
+        }
     }
 
     val folderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -236,11 +322,28 @@ fun DuplicateFinderScreen(
 
     val deleteRequestLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
         if (res.resultCode == Activity.RESULT_OK) {
-            viewModel.removeDeletedUris(pendingMediaDeleteUris)
-            onShowMessage("Đã xóa ${pendingMediaDeleteUris.size} tệp")
+            if (pendingTrashUris.isNotEmpty()) {
+                viewModel.removeTrashUris(pendingTrashUris)
+                val msg = if (pendingTrashActionIsRestore) "Đã khôi phục ${pendingTrashUris.size} mục" else "Đã xóa vĩnh viễn ${pendingTrashUris.size} mục"
+                onShowMessage(msg)
+            } else {
+                viewModel.removeDeletedUris(pendingMediaDeleteUris)
+                onShowMessage("Đã xóa ${pendingMediaDeleteUris.size} tệp")
+            }
         }
         pendingMediaDeleteUris = emptySet()
+        pendingTrashUris = emptySet()
+        pendingTrashActionIsRestore = false
     }
+
+    val filteredTrash = remember(state.trashItems, state.trashFilter) {
+        if (state.trashFilter == TrashCategory.ALL) state.trashItems
+        else state.trashItems.filter { it.category == state.trashFilter }
+    }
+    val selectedTrashItems = remember(state.trashItems, state.selectedTrashUris) {
+        state.trashItems.filter { it.uri in state.selectedTrashUris }
+    }
+    val selectedTrashBytes = remember(selectedTrashItems) { selectedTrashItems.sumOf { it.sizeBytes } }
 
     val filteredGroups = remember(state.groups, state.filter) {
         if (state.filter == DuplicateCategory.ALL) state.groups
@@ -275,6 +378,153 @@ fun DuplicateFinderScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Column(modifier = Modifier.fillMaxWidth().widthIn(max = if (isExpanded) 1040.dp else 640.dp)) {
+                    StudioFlatSection(verticalPadding = 12) {
+                        StudioDropdownField(
+                            label = "Chế độ",
+                            selectedText = state.mode.label,
+                            options = CleanupMode.entries,
+                            selectedOption = state.mode,
+                            optionLabel = { it.label },
+                            onSelect = viewModel::onModeSelected,
+                            testTag = "cleanup_mode_dropdown"
+                        )
+                    }
+
+                    StudioSectionBand()
+
+                    if (state.mode == CleanupMode.TRASH) {
+                        StudioFlatSection(verticalPadding = 12) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                StudioDropdownField(
+                                    label = "Bộ lọc",
+                                    selectedText = state.trashFilter.label,
+                                    options = TrashCategory.entries,
+                                    selectedOption = state.trashFilter,
+                                    optionLabel = { it.label },
+                                    onSelect = viewModel::onTrashFilterChanged,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(
+                                    onClick = {
+                                        if (hasMediaPerms()) viewModel.loadTrash(onShowMessage)
+                                        else permLauncher.launch(requiredPerms)
+                                    },
+                                    enabled = !state.isLoadingTrash
+                                ) {
+                                    Icon(Icons.Outlined.Refresh, contentDescription = "Quét lại", tint = colorScheme.primary)
+                                }
+                            }
+                            Text(
+                                text = "Hiển thị Thùng rác hệ thống Android (MediaStore). Thùng rác riêng của app khác (vd Zalo) cần xóa trong app đó.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colorScheme.onSurfaceVariant
+                            )
+                            if (state.isLoadingTrash) {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = colorScheme.primary)
+                            }
+                        }
+
+                        StudioSectionBand()
+
+                        if (!TrashCore.isSupported()) {
+                            StudioFlatSection(verticalPadding = 20) {
+                                Text("Thùng rác hệ thống chỉ hỗ trợ từ Android 11 trở lên.", style = MaterialTheme.typography.bodyMedium, color = colorScheme.onSurfaceVariant)
+                            }
+                        } else if (filteredTrash.isEmpty() && !state.isLoadingTrash) {
+                            StudioFlatSection(verticalPadding = 20) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Icon(Icons.Outlined.RestoreFromTrash, contentDescription = null, tint = colorScheme.primary, modifier = Modifier.size(22.dp))
+                                    Text(
+                                        text = if (!state.hasLoadedTrash) "Bấm Quét thùng rác (cấp quyền Ảnh/Video) để kiểm tra các tệp đã xóa tạm." else "Thùng rác đang trống ở mục này.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        } else {
+                            val totalTrashBytes = filteredTrash.sumOf { it.sizeBytes }
+                            val allSelected = filteredTrash.isNotEmpty() && filteredTrash.all { it.uri in state.selectedTrashUris }
+                            StudioFlatSection(verticalPadding = 10) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "${filteredTrash.size} mục - ${VideoAdvisor.formatSize(totalTrashBytes.toDouble())}",
+                                        style = MonoMetricStyle,
+                                        color = colorScheme.primary
+                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (selectedTrashItems.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                            TextButton(onClick = {
+                                                val uris = selectedTrashItems.map { it.uri }
+                                                pendingTrashUris = uris.toSet()
+                                                pendingTrashActionIsRestore = true
+                                                val sender = MediaStore.createTrashRequest(context.contentResolver, uris, false).intentSender
+                                                deleteRequestLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                                            }) { Text("Khôi phục") }
+                                        }
+                                        TextButton(onClick = { viewModel.onSelectAllVisibleTrash(filteredTrash.map { it.uri }, !allSelected) }) {
+                                            Text(if (allSelected) "Bỏ chọn" else "Tất cả")
+                                        }
+                                    }
+                                }
+                                filteredTrash.forEachIndexed { idx, item ->
+                                    val checked = item.uri in state.selectedTrashUris
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { viewModel.onToggleTrashUri(item.uri) }
+                                            .padding(vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Checkbox(checked = checked, onCheckedChange = { viewModel.onToggleTrashUri(item.uri) })
+                                        if (item.category == TrashCategory.IMAGES || item.category == TrashCategory.VIDEO) {
+                                            AsyncImage(
+                                                model = item.uri,
+                                                contentDescription = item.name,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .size(40.dp)
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(colorScheme.surfaceVariant)
+                                            )
+                                        } else {
+                                            Icon(
+                                                Icons.AutoMirrored.Outlined.InsertDriveFile,
+                                                contentDescription = null,
+                                                tint = colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(32.dp)
+                                            )
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(item.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            val meta = buildString {
+                                                append(item.category.label)
+                                                if (item.sizeBytes > 0L) append(" - ${VideoAdvisor.formatSize(item.sizeBytes.toDouble())}")
+                                                val days = TrashCore.formatDaysLeft(item.dateExpiresSec)
+                                                if (days.isNotBlank()) append(" - $days")
+                                            }
+                                            Text(
+                                                text = meta,
+                                                style = MonoMetricStyle.copy(fontSize = MaterialTheme.typography.labelSmall.fontSize),
+                                                color = colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    if (idx < filteredTrash.lastIndex) HorizontalDivider(color = colorScheme.outline)
+                                }
+                            }
+                        }
+                    } else {
                     StudioFlatSection(verticalPadding = 12) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -381,7 +631,7 @@ fun DuplicateFinderScreen(
                                             )
                                         } else {
                                             Icon(
-                                                Icons.Outlined.InsertDriveFile,
+                                                Icons.AutoMirrored.Outlined.InsertDriveFile,
                                                 contentDescription = null,
                                                 tint = colorScheme.onSurfaceVariant,
                                                 modifier = Modifier.size(32.dp)
@@ -421,11 +671,38 @@ fun DuplicateFinderScreen(
                             }
                         }
                     }
+                    }
                 }
             }
         }
 
-        if (selectedFiles.isNotEmpty() && !state.isScanning) {
+        if (state.mode == CleanupMode.TRASH) {
+            if (selectedTrashItems.isNotEmpty() && !state.isLoadingTrash && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                StudioPrimaryBottomBar(
+                    label = "Xóa vĩnh viễn ${selectedTrashItems.size} mục (${VideoAdvisor.formatSize(selectedTrashBytes.toDouble())})",
+                    enabled = true,
+                    isDanger = true,
+                    icon = Icons.Outlined.DeleteOutline,
+                    onClick = {
+                        val uris = selectedTrashItems.map { it.uri }
+                        pendingTrashUris = uris.toSet()
+                        pendingTrashActionIsRestore = false
+                        val sender = MediaStore.createDeleteRequest(context.contentResolver, uris).intentSender
+                        deleteRequestLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                    }
+                )
+            } else {
+                StudioPrimaryBottomBar(
+                    label = if (state.isLoadingTrash) "Đang quét..." else "Quét thùng rác",
+                    enabled = !state.isLoadingTrash && TrashCore.isSupported(),
+                    icon = Icons.Outlined.RestoreFromTrash,
+                    onClick = {
+                        if (hasMediaPerms()) viewModel.loadTrash(onShowMessage)
+                        else permLauncher.launch(requiredPerms)
+                    }
+                )
+            }
+        } else if (selectedFiles.isNotEmpty() && !state.isScanning) {
             StudioPrimaryBottomBar(
                 label = "Xóa ${selectedFiles.size} tệp (${VideoAdvisor.formatSize(selectedBytes.toDouble())})",
                 enabled = true,

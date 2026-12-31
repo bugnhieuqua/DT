@@ -716,7 +716,7 @@ class DownloadForegroundService : Service() {
                                     title = setRes.title,
                                     status = QueueItemStatus.DONE,
                                     progressPercent = 100f,
-                                    outputUri = lastSaved?.uri,
+                                    outputUri = lastSaved.uri,
                                     savedDisplayName = "${setRes.files.size} ảnh - ${setRes.title}",
                                     savedFolderLabel = "Pictures/DT Studio",
                                     fileSizeBytes = totalBytes,

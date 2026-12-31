@@ -353,4 +353,16 @@ class StudioCoreUnitTest {
         assertEquals("AudioDT-arm64-v8a-debug.apk", arm?.apkName)
         assertNull(com.example.core.AppUpdater.parseLatestRelease(json, "1.2", listOf("arm64-v8a")))
     }
+
+    @Test
+    fun trashCore_formatsDaysLeftAndToolRegistryFindsTrash() {
+        val now = 1_700_000_000L
+        assertEquals("", com.example.core.TrashCore.formatDaysLeft(0L, now))
+        assertEquals("sắp tự xóa", com.example.core.TrashCore.formatDaysLeft(now - 10L, now))
+        assertEquals("còn 1 ngày", com.example.core.TrashCore.formatDaysLeft(now + 3600L, now))
+        assertEquals("còn 5 ngày", com.example.core.TrashCore.formatDaysLeft(now + 4 * 86_400L + 60L, now))
+
+        val hits = ToolRegistry.searchTools("thung rac")
+        assertTrue(hits.any { it.parentHubId == ToolRegistry.TAB_DUPLICATES && it.modeHint == "trash" })
+    }
 }
