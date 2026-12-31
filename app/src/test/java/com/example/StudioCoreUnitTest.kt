@@ -365,4 +365,20 @@ class StudioCoreUnitTest {
         val hits = ToolRegistry.searchTools("thung rac")
         assertTrue(hits.any { it.parentHubId == ToolRegistry.TAB_DUPLICATES && it.modeHint == "trash" })
     }
+
+    @Test
+    fun documentsCore_classifiesAndFiltersAllCategories() {
+        assertEquals(com.example.core.DocumentCategory.DOC, com.example.core.DocumentsCore.classifyDocument("BaoCao.DOCX"))
+        assertEquals(com.example.core.DocumentCategory.DOC, com.example.core.DocumentsCore.classifyDocument("cu.doc"))
+        assertEquals(com.example.core.DocumentCategory.EXCEL, com.example.core.DocumentsCore.classifyDocument("bangluong.xls"))
+        assertEquals(com.example.core.DocumentCategory.EXCEL, com.example.core.DocumentsCore.classifyDocument("data.XLSX"))
+        assertEquals(com.example.core.DocumentCategory.EXCEL, com.example.core.DocumentsCore.classifyDocument("export.csv"))
+        assertEquals(com.example.core.DocumentCategory.PPT, com.example.core.DocumentsCore.classifyDocument("slide.pptx"))
+        assertEquals(com.example.core.DocumentCategory.TXT, com.example.core.DocumentsCore.classifyDocument("note.txt"))
+        assertEquals(com.example.core.DocumentCategory.PDF, com.example.core.DocumentsCore.classifyDocument("book.pdf"))
+        assertNull(com.example.core.DocumentsCore.classifyDocument("photo.jpg"))
+
+        assertTrue(ToolRegistry.searchTools("excel").any { it.parentHubId == ToolRegistry.TAB_DOCUMENTS })
+        assertTrue(ToolRegistry.searchTools("tai lieu").any { it.parentHubId == ToolRegistry.TAB_DOCUMENTS })
+    }
 }

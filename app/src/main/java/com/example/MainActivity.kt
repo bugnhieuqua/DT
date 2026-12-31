@@ -48,6 +48,8 @@ import com.example.ui.studio.StudioShell
 import com.example.ui.studio.ToolRegistry
 import com.example.ui.studio.ToolStatus
 import com.example.ui.theme.NhacTheme
+import com.example.ui.tools.DocumentsScreen
+import com.example.ui.tools.DocumentsViewModel
 import com.example.ui.tools.DriveFilesViewModel
 import com.example.ui.tools.DuplicateFinderScreen
 import com.example.ui.tools.DuplicateFinderViewModel
@@ -68,6 +70,7 @@ class MainActivity : ComponentActivity() {
     private val qrViewModel: QrToolViewModel by viewModels()
     private val imagePdfViewModel: ImagePdfViewModel by viewModels()
     private val duplicateViewModel: DuplicateFinderViewModel by viewModels()
+    private val documentsViewModel: DocumentsViewModel by viewModels()
 
     private var pendingForceDownloadTab by mutableStateOf(false)
     private var pendingShareHub by mutableStateOf<String?>(null)
@@ -336,6 +339,22 @@ class MainActivity : ComponentActivity() {
                         )
                         ToolRegistry.TAB_DUPLICATES -> DuplicateFinderScreen(
                             viewModel = duplicateViewModel,
+                            onShowMessage = nhacViewModel::showSnackbar
+                        )
+                        ToolRegistry.TAB_DOCUMENTS -> DocumentsScreen(
+                            viewModel = documentsViewModel,
+                            onOpenUri = ::openUri,
+                            onShareUri = ::shareUri,
+                            onCopyText = ::copyTextToClipboard,
+                            onSendToImagePdf = { mode, uri ->
+                                imagePdfViewModel.onModeSelected(mode)
+                                if (mode == ImagePdfMode.DOCX_TO_PDF) {
+                                    imagePdfViewModel.onAddDocx(listOf(uri))
+                                } else {
+                                    imagePdfViewModel.onAddPdfs(listOf(uri), replaceSingle = true)
+                                }
+                                selectHub(ToolRegistry.TAB_IMAGE_PDF, mode.hint)
+                            },
                             onShowMessage = nhacViewModel::showSnackbar
                         )
                         else -> MoreToolsScreen(

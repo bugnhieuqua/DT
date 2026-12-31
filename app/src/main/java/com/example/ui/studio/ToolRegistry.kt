@@ -12,6 +12,7 @@ import androidx.compose.material.icons.outlined.Compress
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.FolderCopy
 import androidx.compose.material.icons.outlined.GifBox
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.MoreHoriz
@@ -52,6 +53,7 @@ object ToolRegistry {
     const val TAB_QR = "qr"
     const val TAB_MORE = "more"
     const val TAB_DUPLICATES = "duplicates"
+    const val TAB_DOCUMENTS = "documents"
 
     // Legacy IDs kept as aliases so saved preferences migrate smoothly
     const val TAB_AUDIO = TAB_DOWNLOAD
@@ -117,6 +119,7 @@ object ToolRegistry {
         StudioTool("sub_qr_create", "Tạo mã QR", "Tạo QR", Icons.Outlined.QrCode2, ToolStatus.READY, TAB_QR, "create", "QR & Tiện ích", listOf("qr", "tao qr", "logo")),
         StudioTool("sub_qr_camera", "Quét QR camera", "Quét camera", Icons.Outlined.CameraAlt, ToolStatus.READY, TAB_QR, "camera", "QR & Tiện ích", listOf("qr", "camera", "quet camera", "scan")),
         StudioTool("sub_qr_scan", "Quét QR từ ảnh", "Quét ảnh", Icons.Outlined.QrCodeScanner, ToolStatus.READY, TAB_QR, "scan", "QR & Tiện ích", listOf("qr", "scan", "quet anh")),
+        StudioTool("sub_documents", "Tài liệu", "Tài liệu", Icons.Outlined.FolderCopy, ToolStatus.READY, TAB_DOCUMENTS, null, "QR & Tiện ích", listOf("tai lieu", "documents", "doc", "docx", "xls", "xlsx", "excel", "ppt", "pptx", "txt", "pdf")),
         StudioTool("sub_duplicates", "Quét tệp trùng", "Lọc trùng", Icons.Outlined.CleaningServices, ToolStatus.READY, TAB_DUPLICATES, "duplicates", "QR & Tiện ích", listOf("trung", "duplicate", "don rac", "xoa trung", "anh trung", "video trung")),
         StudioTool("sub_trash", "Thùng rác", "Thùng rác", Icons.Outlined.RestoreFromTrash, ToolStatus.READY, TAB_DUPLICATES, "trash", "QR & Tiện ích", listOf("thung rac", "trash", "xoa vinh vien", "anh da xoa", "don thung rac")),
         StudioTool("ai_remove_bg", "Xóa nền AI", "Xóa nền AI", Icons.Outlined.AutoFixHigh, ToolStatus.SOON, "ai_remove_bg", null, "QR & Tiện ích", listOf("xoa nen", "remove bg", "ai"))
@@ -129,6 +132,7 @@ object ToolRegistry {
             TAB_IMAGE_PDF, "image_compress", "image_pdf", "pdf_tools" -> TAB_IMAGE_PDF
             TAB_QR, "qr" -> TAB_QR
             TAB_DUPLICATES, "duplicates" -> TAB_DUPLICATES
+            TAB_DOCUMENTS, "documents" -> TAB_DOCUMENTS
             TAB_MORE, "more" -> TAB_MORE
             else -> TAB_DOWNLOAD
         }
@@ -138,6 +142,9 @@ object ToolRegistry {
         val resolved = resolveHubId(id)
         if (resolved == TAB_DUPLICATES) {
             return searchableEntries.first { it.id == "sub_duplicates" }.copy(title = "Dọn dẹp")
+        }
+        if (resolved == TAB_DOCUMENTS) {
+            return searchableEntries.first { it.id == "sub_documents" }
         }
         return primaryHubs.first { it.id == resolved }
     }
