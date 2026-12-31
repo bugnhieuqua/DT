@@ -1,0 +1,356 @@
+package com.example
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.net.Uri
+import com.example.core.AdviceLevel
+import com.example.core.CompressCodec
+import com.example.core.CompressMode
+import com.example.core.CompressOptions
+import com.example.core.CompressPreset
+import com.example.core.CompressResolution
+import com.example.core.DocxBlock
+import com.example.core.DocxPdfCore
+import com.example.core.DriveFileKind
+import com.example.core.DuplicateCategory
+import com.example.core.DuplicateFinderCore
+import com.example.core.GoogleDriveHandler
+import com.example.core.ImagePdfCore
+import com.example.core.QrCore
+import com.example.core.ScannedDuplicateFile
+import com.example.core.TargetImageFormat
+import com.example.core.TikTokFallback
+import com.example.core.UrlParser
+import com.example.core.VideoAdvisor
+import com.example.core.VideoCompressCore
+import com.example.core.VideoProbeInfo
+import com.example.ui.NhacViewModel
+import com.example.ui.studio.ToolRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class StudioCoreUnitTest {
+
+    @Test
+    fun videoAdvisor_flagsPixelationRiskAndAppliesSafeSuggestion() {
+        val heavy1080p = VideoProbeInfo(
+            name = "clip.mp4",
+            sizeBytes = 100L * 1024L * 1024L,
+            durationSec = 120.0,
+            width = 1920,
+            height = 1080,
+            hasAudio = true
+        )
+        val aggressiveOpts = CompressOptions(
+            mode = CompressMode.TARGET_MB,
+            targetMb = 5.0,
+            resolution = CompressResolution.KEEP,
+            codec = CompressCodec.H264
+        )
+        val advice = VideoAdvisor.analyzeCompression(listOf(heavy1080p), aggressiveOpts)
+        assertEquals(AdviceLevel.DANGER, advice.level)
+        assertEquals("Nguy cơ vỡ hình", advice.badge)
+        assertTrue(advice.hasSuggestion)
+        assertNotNull(advice.suggestedMb)
+        assertTrue((advice.suggestedMb ?: 0) > 20)
+
+        val fixedOpts = VideoAdvisor.applySuggestion(aggressiveOpts, advice)
+        val afterAdvice = VideoAdvisor.analyzeCompression(listOf(heavy1080p), fixedOpts)
+        assertFalse("Applying suggestion should resolve DANGER", afterAdvice.level == AdviceLevel.DANGER)
+    }
+
+    @Test
+    fun videoAdvisor_flagsAlreadyLightVideo() {
+        val light1080p = VideoProbeInfo(
+            name = "light.mp4",
+            sizeBytes = 5L * 1024L * 1024L,
+            durationSec = 120.0,
+            width = 1920,
+            height = 1080,
+            hasAudio = true
+        )
+        val opts = CompressOptions(mode = CompressMode.CRF, preset = CompressPreset.BALANCED)
+        val advice = VideoAdvisor.analyzeCompression(listOf(light1080p), opts)
+        assertEquals(AdviceLevel.WARN, advice.level)
+        assertEquals("Đã nhẹ sẵn", advice.badge)
+        assertEquals(CompressPreset.SHARP, advice.suggestedPreset)
+    }
+
+    @Test
+    fun videoCompressCore_buildsValidFfmpegArgsWithScaleMuteTrim() {
+        val info = VideoProbeInfo(
+            name = "demo.mp4",
+            sizeBytes = 50L * 1024L * 1024L,
+            durationSec = 60.0,
+            width = 1920,
+            height = 1080,
+            hasAudio = true
+        )
+        val opts = CompressOptions(
+            mode = CompressMode.CRF,
+            preset = CompressPreset.BALANCED,
+            resolution = CompressResolution.P720,
+            codec = CompressCodec.H265,
+            mute = true,
+            trimEnabled = true,
+            trimStartSec = 5.0,
+            trimEndSec = 25.0
+        )
+        val args = VideoCompressCore.buildFfmpegArgs("/in.mp4", "/out.mp4", info, opts)
+        assertTrue(args.contains("libx265"))
+        assertTrue(args.contains("-an"))
+        assertTrue(args.contains("-vf"))
+        assertTrue(args.contains("-ss"))
+        assertTrue(args.contains("-t"))
+        assertEquals("/out.mp4", args.last())
+    }
+
+    @Test
+    fun qrCore_generates1024BitmapAndDecodesPlainAndWithCenterLogo() {
+        val payload = "https://dtstudio.app/demo?name=Tiếng Việt 2026"
+        val plain = QrCore.generateQrBitmap(payload, sizePx = 1024)
+        assertEquals(1024, plain.width)
+        assertEquals(1024, plain.height)
+        assertEquals(payload, QrCore.decodeQrBitmap(plain))
+
+        val logo = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(Color.parseColor("#2563EB"))
+        }
+        val withLogo = QrCore.generateQrBitmap(payload, sizePx = 1024, centerLogo = logo)
+        assertEquals(1024, withLogo.width)
+        assertEquals(payload, QrCore.decodeQrBitmap(withLogo))
+    }
+
+    @Test
+    fun toolRegistry_searchesVietnameseAccentInsensitiveAndResolvesLegacyHubs() {
+        val nenMatches = ToolRegistry.searchTools("nen video")
+        assertTrue(nenMatches.any { it.parentHubId == ToolRegistry.TAB_VIDEO && it.modeHint == "compress" })
+
+        val audioMatches = ToolRegistry.searchTools("tai nhac")
+        assertTrue(audioMatches.any { it.parentHubId == ToolRegistry.TAB_DOWNLOAD && it.modeHint == "media" })
+
+        val driveMatches = ToolRegistry.searchTools("drive")
+        assertTrue(driveMatches.any { it.parentHubId == ToolRegistry.TAB_DOWNLOAD && it.modeHint == "drive" })
+
+        val soonMatches = ToolRegistry.searchTools("xoa nen", includeComingSoon = true)
+        assertTrue(soonMatches.any { it.id == "ai_remove_bg" })
+
+        val qrScanMatches = ToolRegistry.searchTools("quet qr")
+        assertTrue(qrScanMatches.any { it.parentHubId == ToolRegistry.TAB_QR && it.modeHint == "scan" })
+        val qrCamMatches = ToolRegistry.searchTools("camera")
+        assertTrue(qrCamMatches.any { it.parentHubId == ToolRegistry.TAB_QR && it.modeHint == "camera" })
+        val docxMatches = ToolRegistry.searchTools("docx pdf")
+        assertTrue(docxMatches.any { it.parentHubId == ToolRegistry.TAB_IMAGE_PDF && it.modeHint == "docx_to_pdf" })
+        val dupMatches = ToolRegistry.searchTools("trung")
+        assertTrue(dupMatches.any { it.parentHubId == ToolRegistry.TAB_DUPLICATES })
+
+        // Legacy saved tab IDs migrate cleanly to 5 hubs (4 tool tabs + Xem thêm)
+        assertEquals(ToolRegistry.TAB_DOWNLOAD, ToolRegistry.resolveHubId("audio"))
+        assertEquals(ToolRegistry.TAB_DOWNLOAD, ToolRegistry.resolveHubId("drive"))
+        assertEquals(ToolRegistry.TAB_VIDEO, ToolRegistry.resolveHubId("video_compress"))
+        assertEquals(ToolRegistry.TAB_VIDEO, ToolRegistry.resolveHubId("extract_mp3"))
+        assertEquals(ToolRegistry.TAB_VIDEO, ToolRegistry.resolveHubId("video_gif"))
+        assertEquals(ToolRegistry.TAB_IMAGE_PDF, ToolRegistry.resolveHubId("image_compress"))
+        assertEquals(ToolRegistry.TAB_IMAGE_PDF, ToolRegistry.resolveHubId("pdf_tools"))
+        assertEquals(ToolRegistry.TAB_QR, ToolRegistry.resolveHubId("qr"))
+        assertEquals(ToolRegistry.TAB_MORE, ToolRegistry.resolveHubId("more"))
+        assertEquals(ToolRegistry.TAB_DUPLICATES, ToolRegistry.resolveHubId("duplicates"))
+        assertEquals(5, ToolRegistry.primaryHubs.size)
+    }
+
+    @Test
+    fun pdfRangeParser_parsesRangesDeduplicatesAndClamps() {
+        assertEquals(listOf(1, 2, 3, 5, 8, 9, 10), ImagePdfCore.parsePageRanges("1-3, 5, 8-10", 12))
+        assertEquals(listOf(1, 2, 3, 4), ImagePdfCore.parsePageRanges("1-3, 2-4, 99, abc", 4))
+        assertTrue(ImagePdfCore.parsePageRanges("0, 99", 5).isEmpty())
+    }
+
+    @Test
+    fun imagePdfCore_compressesImageAndParsesPdfPages() {
+        val bmp = Bitmap.createBitmap(400, 300, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(Color.DKGRAY)
+        }
+        val tmpDir = java.nio.file.Files.createTempDirectory("dt_imgpdf_test").toFile()
+        try {
+            val jpg = ImagePdfCore.compressBitmapToFile(bmp, File(tmpDir, "out.jpg"), TargetImageFormat.JPG, 80, 200)
+            assertTrue(jpg.exists() && jpg.length() > 0L)
+
+            val png = ImagePdfCore.compressBitmapToFile(bmp, File(tmpDir, "out.png"), TargetImageFormat.PNG, 90, null)
+            assertTrue(png.exists() && png.length() > 0L)
+
+            val webp = ImagePdfCore.compressBitmapToFile(bmp, File(tmpDir, "out.webp"), TargetImageFormat.WEBP, 75, 200)
+            assertTrue(webp.exists() && webp.length() > 0L)
+
+            // Build a real 3-page PDF using PdfBox and verify page count & header
+            val pdf = File(tmpDir, "sample.pdf")
+            com.tom_roush.pdfbox.pdmodel.PDDocument().use { doc ->
+                repeat(3) { doc.addPage(com.tom_roush.pdfbox.pdmodel.PDPage()) }
+                doc.save(pdf)
+            }
+            assertTrue(pdf.exists() && pdf.length() > 100L)
+            val header = pdf.inputStream().use { String(it.readNBytes(5)) }
+            assertEquals("%PDF-", header)
+        } finally {
+            bmp.recycle()
+            tmpDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun driveClassify_detectsImageVideoAudioDocument() {
+        assertEquals(DriveFileKind.IMAGE, GoogleDriveHandler.classifyDriveFile("photo.JPG"))
+        assertEquals(DriveFileKind.VIDEO, GoogleDriveHandler.classifyDriveFile("clip.mp4"))
+        assertEquals(DriveFileKind.AUDIO, GoogleDriveHandler.classifyDriveFile("song.mp3"))
+        assertEquals(DriveFileKind.DOCUMENT, GoogleDriveHandler.classifyDriveFile("report.pdf"))
+        assertEquals(DriveFileKind.DOCUMENT, GoogleDriveHandler.classifyDriveFile("notes.docx"))
+    }
+
+    @Test
+    fun urlParser_supportsRawSecondsAndEnforcesMaxDuration() {
+        assertEquals(15L, UrlParser.parseTimestampToSeconds("15"))
+        assertEquals(90L, UrlParser.parseTimestampToSeconds("90"))
+        assertEquals(65L, UrlParser.parseTimestampToSeconds("1:5"))
+        assertEquals(90L, UrlParser.parseTimestampToSeconds("01:30"))
+        assertEquals(3723L, UrlParser.parseTimestampToSeconds("01:02:03"))
+        assertNull(UrlParser.parseTimestampToSeconds("01:90"))
+
+        val (okRange, okErr) = UrlParser.validateTrimRange("0", "10", maxDurationSeconds = 12L)
+        assertNotNull(okRange)
+        assertNull(okErr)
+
+        val (badRange, badErr) = UrlParser.validateTrimRange("00:00", "00:30", maxDurationSeconds = 12L)
+        assertNull(badRange)
+        assertNotNull(badErr)
+
+        val (defStart, defEnd) = NhacViewModel.applyTrimToggleDefaults(true, "", "", maxDurationSeconds = 12L)
+        assertEquals("00:00", defStart)
+        assertEquals("00:12", defEnd)
+    }
+
+    @Test
+    fun tikWmParser_extractsImageSlideshowUrls() {
+        val json = """{"code":0,"data":{"id":"123","title":"Slide test","images":["https://cdn.example/1.jpg","https://cdn.example/2.jpg"],"music":"https://cdn.example/a.mp3","author":{"nickname":"DT"}}}"""
+        val media = TikTokFallback.parseTikWmJson(json)
+        assertEquals(2, media.imageUrls.size)
+        assertEquals("https://cdn.example/1.jpg", media.imageUrls.first())
+        assertEquals("https://cdn.example/a.mp3", media.audioUrl)
+    }
+
+    @Test
+    fun docxPdfCore_roundTripsVietnameseDocxZip() {
+        val tmpDir = java.nio.file.Files.createTempDirectory("dt_docx_test").toFile()
+        try {
+            val docx = File(tmpDir, "hello.docx")
+            val blocks = listOf(
+                DocxBlock.Paragraph("Tiêu đề Tiếng Việt", isHeading = true),
+                DocxBlock.Paragraph("Đoạn văn kiểm tra dấu ă â đ ê ô ơ ư."),
+                DocxBlock.Table(listOf(listOf("Cột 1", "Cột 2"), listOf("Giá trị A", "Giá trị B")))
+            )
+            DocxPdfCore.writeDocxZip(blocks, docx)
+            assertTrue(docx.exists() && docx.length() > 100L)
+
+            val parsed = docx.inputStream().use { DocxPdfCore.parseDocxStream(it) }
+            assertEquals(3, parsed.size)
+            val heading = parsed[0] as DocxBlock.Paragraph
+            assertTrue(heading.isHeading)
+            assertEquals("Tiêu đề Tiếng Việt", heading.text)
+            val table = parsed[2] as DocxBlock.Table
+            assertEquals("Cột 1", table.rows[0][0])
+            assertEquals("Giá trị B", table.rows[1][1])
+        } finally {
+            tmpDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun duplicateFinder_detectsExactMatchesAndRecommendsOriginal() {
+        val contentA = "identical-content-123456".toByteArray()
+        val contentB = "different-content-123456".toByteArray() // same length!
+        val f1 = ScannedDuplicateFile(Uri.parse("content://test/1"), "photo (1).jpg", contentA.size.toLong(), 100L, "image/jpeg", DuplicateCategory.IMAGES, "Ảnh")
+        val f2 = ScannedDuplicateFile(Uri.parse("content://test/2"), "photo.jpg", contentA.size.toLong(), 120L, "image/jpeg", DuplicateCategory.IMAGES, "Ảnh")
+        val f3 = ScannedDuplicateFile(Uri.parse("content://test/3"), "other.jpg", contentB.size.toLong(), 90L, "image/jpeg", DuplicateCategory.IMAGES, "Ảnh")
+        val map = mapOf(f1.uri to contentA, f2.uri to contentA, f3.uri to contentB)
+
+        val groups = DuplicateFinderCore.findDuplicateGroups(
+            files = listOf(f1, f2, f3),
+            openStream = { f -> map[f.uri]?.inputStream() }
+        )
+        assertEquals(1, groups.size)
+        val g = groups.first()
+        assertEquals(2, g.files.size)
+        // Must prefer keeping "photo.jpg" over "photo (1).jpg"
+        assertEquals("photo.jpg", g.files[g.recommendedKeepIndex].name)
+        assertEquals(contentA.size.toLong(), g.reclaimableBytes)
+    }
+
+    @Test
+    fun qrCore_decodesFromYPlane() {
+        val payload = "https://dtstudio.app/cam"
+        val bmp = QrCore.generateQrBitmap(payload, sizePx = 512)
+        try {
+            val w = bmp.width
+            val h = bmp.height
+            val pixels = IntArray(w * h)
+            bmp.getPixels(pixels, 0, w, 0, 0, w, h)
+            val yBytes = ByteArray(w * h) { i ->
+                val c = pixels[i]
+                val lum = ((Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114) / 1000).coerceIn(0, 255)
+                lum.toByte()
+            }
+            assertEquals(payload, QrCore.decodeQrFromYPlane(yBytes, w, h, w, rotationDegrees = 0))
+            assertEquals(payload, QrCore.decodeQrFromYPlane(yBytes, w, h, w, rotationDegrees = 90))
+        } finally {
+            bmp.recycle()
+        }
+    }
+
+    @Test
+    fun videoTools_buildsNormalizedFilterComplexConcatArgsWithSilentAudio() {
+        val v1 = VideoProbeInfo("a.mp4", 10_000, 5.0, 1080, 1920, hasAudio = true)
+        val v2 = VideoProbeInfo("b.mp4", 12_000, 4.0, 1920, 1080, hasAudio = false)
+        val outFile = File("/merged.mp4")
+        val args = com.example.core.VideoToolsCore.buildConcatFilterComplexArgs(
+            inputs = listOf(Triple(File("/a.mp4"), v1, 0), Triple(File("/b.mp4"), v2, 1)),
+            outFile = outFile,
+            targetW = 1081,
+            targetH = 1920
+        )
+        val fc = args[args.indexOf("-filter_complex") + 1]
+        assertTrue(fc.contains("scale=1080:1920"))
+        assertTrue(fc.contains("anullsrc=r=44100:cl=stereo:d=4.00"))
+        assertTrue(fc.contains("concat=n=2:v=1:a=1[outv][outa]"))
+        assertTrue(args.contains("libx264"))
+        assertTrue(args.contains("aac"))
+        assertEquals(outFile.absolutePath, args.last())
+    }
+
+    @Test
+    fun appUpdater_comparesVersionsAndSelectsMatchingAbiApk() {
+        assertTrue(com.example.core.AppUpdater.compareVersions("1.2", "1.1") > 0)
+        assertTrue(com.example.core.AppUpdater.compareVersions("1.10", "1.2") > 0)
+        assertEquals(0, com.example.core.AppUpdater.compareVersions("1.1.0", "1.1"))
+        assertTrue(com.example.core.AppUpdater.compareVersions("1.0", "1.1") < 0)
+
+        val json = """
+            {"tag_name":"v1.2","body":"Fix concat & add updater","assets":[
+              {"name":"AudioDT-x86_64-debug.apk","browser_download_url":"https://github.com/bugnhieuqua/DT/releases/download/v1.2/AudioDT-x86_64-debug.apk","size":100000},
+              {"name":"AudioDT-arm64-v8a-debug.apk","browser_download_url":"https://github.com/bugnhieuqua/DT/releases/download/v1.2/AudioDT-arm64-v8a-debug.apk","size":95000}
+            ]}
+        """.trimIndent()
+        val arm = com.example.core.AppUpdater.parseLatestRelease(json, "1.1", listOf("arm64-v8a"))
+        assertNotNull(arm)
+        assertEquals("1.2", arm?.versionName)
+        assertEquals("AudioDT-arm64-v8a-debug.apk", arm?.apkName)
+        assertNull(com.example.core.AppUpdater.parseLatestRelease(json, "1.2", listOf("arm64-v8a")))
+    }
+}

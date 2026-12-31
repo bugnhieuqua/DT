@@ -1,0 +1,6 @@
+{
+  "name": "AudioDT",
+  "description": "Ứng dụng Android AudioDT tải MP3 (kèm ảnh bìa & ID3) và MP4 không logo từ YouTube, TikTok, Facebook, Suno và hơn 1.000 trang chạy trực tiếp trên thiết bị.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

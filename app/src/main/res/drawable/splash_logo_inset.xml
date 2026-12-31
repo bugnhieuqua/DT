@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Explicit 288dp canvas so Android 12+ preserves the inner safe-circle padding (192dp diameter) -->
+    <item>
+        <shape android:shape="rectangle">
+            <size android:width="288dp" android:height="288dp" />
+            <solid android:color="@android:color/transparent" />
+        </shape>
+    </item>
+    <!-- Diagonal of 144x104dp is 177.6dp < 192dp safe circle -> zero clipping -->
+    <item
+        android:width="144dp"
+        android:height="104dp"
+        android:gravity="center">
+        <bitmap
+            android:src="@drawable/ic_dtstudio_logo_3d"
+            android:gravity="fill" />
+    </item>
+</layer-list>
