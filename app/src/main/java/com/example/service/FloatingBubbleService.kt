@@ -102,11 +102,17 @@ class FloatingBubbleService : Service() {
 
         val app = application as NhacApplication
         serviceScope.launch {
-            app.isAnyDtUiVisible.collectLatest { visible ->
-                bubbleView?.visibility = if (visible) View.GONE else View.VISIBLE
-                if (visible) hideDismissTarget()
+            app.isBubblePanelVisible.collectLatest { panelVisible ->
+                // Stay visible inside MainActivity so user sees the bubble is ON; hide only while BubblePanelActivity shows its docked top bubble
+                bubbleView?.visibility = if (panelVisible) View.GONE else View.VISIBLE
+                if (panelVisible) hideDismissTarget()
             }
         }
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // Keep the bubble alive in the background when the user swipes DT Studio away from Recents
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -148,6 +154,10 @@ class FloatingBubbleService : Service() {
             WindowManager.LayoutParams.TYPE_PHONE
         }
 
+        val prefs = getSharedPreferences("dt_bubble_pos", MODE_PRIVATE)
+        val savedRight = prefs.getBoolean("on_right", true)
+        val savedYRatio = prefs.getFloat("y_ratio", 0.34f).coerceIn(0.08f, 0.85f)
+
         val params = WindowManager.LayoutParams(
             bubbleSizePx,
             bubbleSizePx,
@@ -156,8 +166,8 @@ class FloatingBubbleService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = sw - bubbleSizePx - edgeMarginPx
-            y = (sh * 0.34f).toInt().coerceIn(topSafePx, (sh - bubbleSizePx - bottomSafePx).coerceAtLeast(topSafePx))
+            x = if (savedRight) sw - bubbleSizePx - edgeMarginPx else edgeMarginPx
+            y = (sh * savedYRatio).toInt().coerceIn(topSafePx, (sh - bubbleSizePx - bottomSafePx).coerceAtLeast(topSafePx))
         }
         bubbleParams = params
 
@@ -244,7 +254,7 @@ class FloatingBubbleService : Service() {
         }
 
         val app = application as NhacApplication
-        container.visibility = if (app.isAnyDtUiVisible.value) View.GONE else View.VISIBLE
+        container.visibility = if (app.isBubblePanelVisible.value) View.GONE else View.VISIBLE
         bubbleView = container
         runCatching { windowManager.addView(container, params) }
     }
@@ -321,6 +331,10 @@ class FloatingBubbleService : Service() {
         val (sw, sh) = screenSize()
         val targetX = BubbleMath.snapToEdgeX(params.x, bubbleSizePx, sw, edgeMarginPx)
         val targetY = BubbleMath.clampY(params.y, bubbleSizePx, sh, topSafePx, bottomSafePx)
+        getSharedPreferences("dt_bubble_pos", MODE_PRIVATE).edit()
+            .putBoolean("on_right", targetX > sw / 2)
+            .putFloat("y_ratio", (targetY.toFloat() / sh.coerceAtLeast(1)).coerceIn(0.08f, 0.85f))
+            .apply()
         val fromX = params.x
         val fromY = params.y
         snapAnimator?.cancel()

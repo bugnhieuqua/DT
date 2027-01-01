@@ -5,21 +5,27 @@ import android.graphics.Color as AndroidColor
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
@@ -33,12 +39,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import com.example.ui.theme.BrandCoralPink
+import com.example.ui.theme.BrandRose
 
 /**
- * Messenger Chat-Head floating window hosting the full DT Studio UI.
- * Closing or tapping outside returns cleanly to the floating DT bubble.
+ * Messenger Chat-Head floating window:
+ * - Pushes the pink DT bubble to the top above the card; tapping the bubble collapses/closes.
+ * - Tapping the dimmed backdrop outside also collapses back to the side bubble.
  */
 class BubblePanelActivity : MainActivity() {
 
@@ -57,75 +70,122 @@ class BubblePanelActivity : MainActivity() {
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.45f))
+                .statusBarsPadding()
                 .imePadding()
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
                 ) { finish() },
-            contentAlignment = Alignment.Center
+            contentAlignment = Alignment.TopCenter
         ) {
-            Surface(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth(0.94f)
-                    .fillMaxHeight(0.82f)
-                    .clip(RoundedCornerShape(22.dp))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) { /* consume clicks inside card so dim backdrop won't close */ },
-                shape = RoundedCornerShape(22.dp),
-                color = colorScheme.background,
-                border = BorderStroke(1.dp, colorScheme.outlineVariant)
+                    .fillMaxHeight(0.90f)
+                    .padding(top = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    // Compact floating window handle + Open Full + Collapse to Bubble
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(colorScheme.surface)
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        IconButton(
-                            onClick = {
-                                startActivity(
-                                    Intent(this@BubblePanelActivity, MainActivity::class.java)
-                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                                )
-                                finish()
-                            },
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.OpenInFull,
-                                contentDescription = "Mở toàn màn hình",
-                                tint = colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp)
+                // Messenger-style top bar: Open Full (left) + docked DT bubble (tap to close)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    IconButton(
+                        onClick = {
+                            startActivity(
+                                Intent(this@BubblePanelActivity, MainActivity::class.java)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                             )
-                        }
+                            finish()
+                        },
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.42f))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.OpenInFull,
+                            contentDescription = "Mở toàn màn hình",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    // Docked pink DT bubble at top - tap to collapse back to side bubble
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) { finish() },
+                        contentAlignment = Alignment.Center
+                    ) {
                         Box(
                             modifier = Modifier
-                                .width(38.dp)
-                                .height(4.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(colorScheme.outlineVariant)
-                        )
-                        IconButton(
-                            onClick = { finish() },
-                            modifier = Modifier.size(36.dp)
+                                .size(52.dp)
+                                .clip(CircleShape)
+                                .background(Brush.linearGradient(listOf(BrandRose, BrandCoralPink)))
+                                .border(1.5.dp, Color.White.copy(alpha = 0.65f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Image(
+                                painter = painterResource(R.drawable.ic_dtstudio_logo_3d),
+                                contentDescription = "Thu về bong bóng",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.size(width = 36.dp, height = 26.dp)
+                            )
+                        }
+                        // Tiny crisp close badge at bottom-right of the docked bubble
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .offset(x = (-1).dp, y = (-1).dp)
+                                .size(19.dp)
+                                .clip(CircleShape)
+                                .background(Color.White)
+                                .border(1.dp, BrandRose.copy(alpha = 0.35f), CircleShape),
+                            contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Close,
-                                contentDescription = "Thu về bong bóng",
-                                tint = colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
+                                contentDescription = null,
+                                tint = BrandRose,
+                                modifier = Modifier.size(12.dp)
                             )
                         }
                     }
-                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        content()
-                    }
+
+                    Spacer(modifier = Modifier.size(38.dp))
+                }
+
+                // Small Messenger pointer connecting docked bubble down into the card
+                val pointerColor = if (isDarkTheme) Color(0xFFC01841) else Color(0xFFEE4766)
+                Box(
+                    modifier = Modifier
+                        .offset(y = 6.dp)
+                        .size(12.dp)
+                        .rotate(45f)
+                        .background(pointerColor)
+                )
+
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .clip(RoundedCornerShape(22.dp))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { /* consume clicks inside card so dim backdrop won't close */ },
+                    shape = RoundedCornerShape(22.dp),
+                    color = colorScheme.background,
+                    border = BorderStroke(1.dp, colorScheme.outlineVariant)
+                ) {
+                    content()
                 }
             }
         }

@@ -108,24 +108,20 @@ fun MoreToolsScreen(
                 StudioSectionBand()
                 StudioFlatSection(verticalPadding = 10) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onToggleBubble(!bubbleEnabled) }
+                            .padding(vertical = 2.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Bong bóng ứng dụng",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = colorScheme.onSurface
-                            )
-                            Text(
-                                text = if (bubbleEnabled) "Đang bật - chạm bong bóng mở cửa sổ nổi" else "Tắt (bật để mở nhanh kiểu Messenger)",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        Text(
+                            text = "Bong bóng ứng dụng",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
                         SunMoonToggle(
                             checked = bubbleEnabled,
                             onCheckedChange = onToggleBubble,

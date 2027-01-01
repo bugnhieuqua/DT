@@ -88,6 +88,7 @@ open class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingEnableBubbleAfterPermission = savedInstanceState?.getBoolean("pending_bubble_perm", false) ?: false
         if (!isFloatingPanel) {
             enableEdgeToEdge()
         }
@@ -436,6 +437,11 @@ open class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean("pending_bubble_perm", pendingEnableBubbleAfterPermission)
     }
 
     override fun onResume() {

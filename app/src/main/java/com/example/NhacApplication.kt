@@ -27,26 +27,26 @@ class NhacApplication : Application() {
     private val _engineStatus = MutableStateFlow<EngineStatus>(EngineStatus.Initializing)
     val engineStatus: StateFlow<EngineStatus> = _engineStatus.asStateFlow()
 
-    private val _isAnyDtUiVisible = MutableStateFlow(false)
-    val isAnyDtUiVisible: StateFlow<Boolean> = _isAnyDtUiVisible.asStateFlow()
+    private val _isBubblePanelVisible = MutableStateFlow(false)
+    val isBubblePanelVisible: StateFlow<Boolean> = _isBubblePanelVisible.asStateFlow()
 
-    private var startedActivityCount = 0
+    private var bubblePanelCount = 0
 
     override fun onCreate() {
         super.onCreate()
         preferencesRepository = PreferencesRepository(this)
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) {
-                if (activity is MainActivity || activity is BubblePanelActivity) {
-                    startedActivityCount++
-                    _isAnyDtUiVisible.value = startedActivityCount > 0
+                if (activity is BubblePanelActivity) {
+                    bubblePanelCount++
+                    _isBubblePanelVisible.value = bubblePanelCount > 0
                 }
             }
 
             override fun onActivityStopped(activity: Activity) {
-                if (activity is MainActivity || activity is BubblePanelActivity) {
-                    startedActivityCount = (startedActivityCount - 1).coerceAtLeast(0)
-                    _isAnyDtUiVisible.value = startedActivityCount > 0
+                if (activity is BubblePanelActivity) {
+                    bubblePanelCount = (bubblePanelCount - 1).coerceAtLeast(0)
+                    _isBubblePanelVisible.value = bubblePanelCount > 0
                 }
             }
 

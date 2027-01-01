@@ -30,8 +30,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -149,17 +147,12 @@ fun OptionsCard(
                         color = colorScheme.onSurface
                     )
                 }
-                Switch(
+                SunMoonToggle(
                     checked = trimEnabled,
                     onCheckedChange = onTrimEnabledChanged,
-                    modifier = Modifier.testTag("trim_switch"),
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = colorScheme.onPrimary,
-                        checkedTrackColor = colorScheme.primary,
-                        uncheckedThumbColor = colorScheme.onSurfaceVariant,
-                        uncheckedTrackColor = colorScheme.surfaceVariant,
-                        uncheckedBorderColor = colorScheme.outlineVariant
-                    )
+                    compact = true,
+                    contentDescriptionLabel = stringResource(R.string.trim_label),
+                    testTag = "trim_switch"
                 )
             }
 
@@ -302,17 +295,12 @@ fun OptionsCard(
                         Text(stringResource(R.string.save_change_short))
                     }
                 }
-                Switch(
+                SunMoonToggle(
                     checked = askSaveLocation,
                     onCheckedChange = onAskSaveLocationChanged,
-                    modifier = Modifier.testTag("ask_save_location_switch"),
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = colorScheme.onPrimary,
-                        checkedTrackColor = colorScheme.primary,
-                        uncheckedThumbColor = colorScheme.onSurfaceVariant,
-                        uncheckedTrackColor = colorScheme.surfaceVariant,
-                        uncheckedBorderColor = colorScheme.outlineVariant
-                    )
+                    compact = true,
+                    contentDescriptionLabel = stringResource(R.string.save_ask_label),
+                    testTag = "ask_save_location_switch"
                 )
             }
         }

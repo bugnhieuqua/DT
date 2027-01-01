@@ -23,6 +23,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -42,9 +44,13 @@ fun SunMoonToggle(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
     contentDescriptionLabel: String = "Bong bóng ứng dụng",
     testTag: String = "sun_moon_toggle"
 ) {
+    val haptic = LocalHapticFeedback.current
+    val trackW = if (compact) 54.dp else 64.dp
+    val trackH = if (compact) 30.dp else 34.dp
     val progress by animateFloatAsState(
         targetValue = if (checked) 1f else 0f,
         animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
@@ -63,18 +69,21 @@ fun SunMoonToggle(
 
     Box(
         modifier = modifier
-            .widthIn(min = 64.dp)
-            .heightIn(min = 48.dp)
+            .widthIn(min = trackW)
+            .heightIn(min = if (compact) 40.dp else 48.dp)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 role = Role.Switch
-            ) { onCheckedChange(!checked) }
+            ) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onCheckedChange(!checked)
+            }
             .semantics { contentDescription = contentDescriptionLabel }
             .testTag(testTag),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.size(width = 64.dp, height = 34.dp)) {
+        Canvas(modifier = Modifier.size(width = trackW, height = trackH)) {
             val w = size.width
             val h = size.height
             val pad = 4.dp.toPx()

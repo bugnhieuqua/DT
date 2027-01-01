@@ -2,10 +2,14 @@ package com.example.ui.tools
 
 import android.Manifest
 import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import androidx.core.content.FileProvider
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.Camera
@@ -198,6 +202,34 @@ class QrToolViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun onCopyQrImage(onMessage: (String) -> Unit) {
+        val text = _uiState.value.contentInput.trim()
+        if (text.isEmpty()) { onMessage("Nhập nội dung"); return }
+        val logo = _uiState.value.logoBitmap?.takeIf { !it.isRecycled }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bmp = QrCore.generateQrBitmap(text, sizePx = 1024, centerLogo = logo)
+                    val dir = File(app.cacheDir, "shared_qr").apply { mkdirs() }
+                    val tmp = File(dir, "dt_qr_clip.png")
+                    try {
+                        FileOutputStream(tmp).use { out -> bmp.compress(Bitmap.CompressFormat.PNG, 100, out); out.flush() }
+                    } finally {
+                        bmp.recycle()
+                    }
+                    FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", tmp)
+                }
+            }
+            result.onSuccess { uri ->
+                val cm = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newUri(app.contentResolver, "DT Studio QR", uri))
+                onMessage("Đã copy ảnh QR")
+            }.onFailure { err ->
+                onMessage(err.localizedMessage ?: "Copy ảnh QR thất bại")
+            }
+        }
+    }
+
     fun onScanImagePicked(uri: Uri) {
         _uiState.update { it.copy(isScanning = true, scanError = null, decodedText = null) }
         viewModelScope.launch {
@@ -315,6 +347,13 @@ fun QrToolScreen(
                                         IconButton(onClick = viewModel::onClearLogo) {
                                             Icon(Icons.Outlined.DeleteOutline, contentDescription = "Gỡ logo", modifier = Modifier.size(18.dp))
                                         }
+                                    }
+                                    IconButton(
+                                        onClick = { viewModel.onCopyQrImage(onShowMessage) },
+                                        enabled = state.contentInput.isNotBlank() && !state.isSaving,
+                                        modifier = Modifier.testTag("qr_copy_image_button")
+                                    ) {
+                                        Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy ảnh QR", modifier = Modifier.size(19.dp))
                                     }
                                     IconButton(
                                         onClick = {
