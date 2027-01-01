@@ -30,8 +30,17 @@ object DownloadSessionHolder {
     private val _state = MutableStateFlow(DownloadSessionState())
     val state: StateFlow<DownloadSessionState> = _state.asStateFlow()
 
-    @Volatile
-    var pendingConfig: DownloadRequestConfig? = null
+    private val pendingConfigRef = AtomicReference<DownloadRequestConfig?>(null)
+
+    fun setPendingConfig(config: DownloadRequestConfig) {
+        pendingConfigRef.set(config)
+    }
+
+    fun consumePendingConfig(): DownloadRequestConfig? = pendingConfigRef.getAndSet(null)
+
+    fun clearPendingConfig() {
+        pendingConfigRef.set(null)
+    }
 
     private val radioDeferred = AtomicReference<CompletableDeferred<RadioChoice>?>(null)
     private val playlistPickerDeferred = AtomicReference<CompletableDeferred<List<PlaylistEntry>?>?>(null)

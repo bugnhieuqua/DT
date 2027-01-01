@@ -77,6 +77,9 @@ import com.example.ui.components.StudioSectionBand
 import com.example.ui.theme.LocalNhacSemanticColors
 import com.example.ui.theme.MonoMetricStyle
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -137,7 +140,11 @@ class VideoHubViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { it.copy(isProbing = true) }
         viewModelScope.launch {
             val probed = withContext(Dispatchers.IO) {
-                uris.map { uri -> SelectedVideoItem(uri = uri, info = VideoCompressCore.probeUri(app, uri)) }
+                coroutineScope {
+                    uris.map { uri ->
+                        async { SelectedVideoItem(uri = uri, info = VideoCompressCore.probeUri(app, uri)) }
+                    }.awaitAll()
+                }
             }
             _uiState.update { cur ->
                 val next = if (replaceSingle) probed.take(1) else (cur.selectedVideos + probed).distinctBy { it.uri }
@@ -218,6 +225,7 @@ class VideoHubViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun onStart(onMessage: (String) -> Unit) {
+        if (VideoCompressSessionHolder.state.value.isRunning) return
         val state = _uiState.value
         if (state.selectedVideos.isEmpty()) {
             onMessage("Chọn video")

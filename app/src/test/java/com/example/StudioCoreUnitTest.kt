@@ -391,4 +391,26 @@ class StudioCoreUnitTest {
         assertTrue(com.example.service.BubbleMath.isInsideDismissZone(540f, 2240f, 1080, 2400, 160, 120f))
         assertFalse(com.example.service.BubbleMath.isInsideDismissZone(200f, 1000f, 1080, 2400, 160, 120f))
     }
+
+    @Test
+    fun sessionHolders_consumePendingRequestsExactlyOnce() {
+        val dlCfg = com.example.core.DownloadRequestConfig(
+            urls = listOf("https://example.com/a.mp4"),
+            format = com.example.core.MediaFormat.MP4,
+            audioBitrate = com.example.core.AudioBitrate.B192,
+            videoQuality = com.example.core.VideoQuality.P720,
+            trimRange = null,
+            cookieFilePath = null,
+            targetTreeUri = null,
+            targetFolderLabel = null
+        )
+        com.example.service.DownloadSessionHolder.setPendingConfig(dlCfg)
+        assertNotNull(com.example.service.DownloadSessionHolder.consumePendingConfig())
+        assertNull(com.example.service.DownloadSessionHolder.consumePendingConfig())
+
+        val vidJob = com.example.service.VideoJobRequest.Concat(emptyList())
+        com.example.service.VideoCompressSessionHolder.setPendingJob(vidJob)
+        assertNotNull(com.example.service.VideoCompressSessionHolder.consumePendingJob())
+        assertNull(com.example.service.VideoCompressSessionHolder.consumePendingJob())
+    }
 }

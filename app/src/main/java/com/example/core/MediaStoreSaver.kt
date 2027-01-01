@@ -238,7 +238,7 @@ class MediaStoreSaver(private val context: Context) {
         try {
             resolver.openOutputStream(createdUri, "w")?.use { output ->
                 FileInputStream(sourceFile).use { input ->
-                    input.copyTo(output, bufferSize = 32 * 1024)
+                    input.copyTo(output, bufferSize = 128 * 1024)
                     output.flush()
                 }
             } ?: throw IOException("Không thể ghi dữ liệu vào thư mục $folderLabel.")
@@ -298,7 +298,7 @@ class MediaStoreSaver(private val context: Context) {
         try {
             resolver.openOutputStream(itemUri)?.use { output ->
                 FileInputStream(sourceFile).use { input ->
-                    input.copyTo(output, bufferSize = 32 * 1024)
+                    input.copyTo(output, bufferSize = 128 * 1024)
                     output.flush()
                 }
             } ?: throw IOException("Không thể mở luồng ghi MediaStore")
@@ -326,7 +326,7 @@ class MediaStoreSaver(private val context: Context) {
         val destFile = File(dir, displayName)
         FileInputStream(sourceFile).use { input ->
             FileOutputStream(destFile).use { output ->
-                input.copyTo(output, bufferSize = 32 * 1024)
+                input.copyTo(output, bufferSize = 128 * 1024)
                 output.flush()
             }
         }
@@ -490,7 +490,7 @@ class MediaStoreSaver(private val context: Context) {
             try {
                 resolver.openOutputStream(itemUri)?.use { output ->
                     FileInputStream(sourceFile).use { input ->
-                        input.copyTo(output, bufferSize = 32 * 1024)
+                        input.copyTo(output, bufferSize = 128 * 1024)
                         output.flush()
                     }
                 } ?: throw IOException("Không thể mở luồng ghi MediaStore")
@@ -510,7 +510,7 @@ class MediaStoreSaver(private val context: Context) {
             val destFile = File(dir, finalDisplayName)
             FileInputStream(sourceFile).use { input ->
                 FileOutputStream(destFile).use { output ->
-                    input.copyTo(output, bufferSize = 32 * 1024)
+                    input.copyTo(output, bufferSize = 128 * 1024)
                     output.flush()
                 }
             }

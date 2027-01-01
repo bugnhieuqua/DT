@@ -137,7 +137,8 @@ class DriveFilesViewModel(application: Application) : AndroidViewModel(applicati
 
     fun onDownloadSelected(onMessage: (String) -> Unit) {
         val cur = _state.value
-        val targets = cur.files.filter { it.id in cur.selectedIds }
+        if (cur.isDownloading) return
+        val targets = cur.files.filter { it.id in cur.selectedIds }.distinctBy { it.id }
         if (targets.isEmpty()) {
             onMessage("Chọn ít nhất 1 tệp")
             return
@@ -162,6 +163,10 @@ class DriveFilesViewModel(application: Application) : AndroidViewModel(applicati
                                 _state.update { it.copy(progressPercent = ((idx * 100f + p) / targets.size).coerceIn(0f, 100f)) }
                             }
                         )
+                        if (cancelFlag.get()) {
+                            raw.delete()
+                            return@withContext
+                        }
                         val bytes = raw.length()
                         val ext = UrlParser.extensionOf(rawName)
                         val base = rawName.substringBeforeLast('.', rawName)

@@ -176,6 +176,12 @@ class QrToolViewModel(application: Application) : AndroidViewModel(application) 
     fun onSaveQr(onMessage: (String) -> Unit, onSavedUri: ((Uri, String) -> Unit)? = null) {
         val text = _uiState.value.contentInput.trim()
         if (text.isEmpty()) { onMessage("Nhập nội dung"); return }
+        val existingUri = _uiState.value.lastSavedUri
+        if (existingUri != null) {
+            if (onSavedUri != null) onSavedUri(existingUri, "DT_QR.png")
+            else onMessage("Ảnh QR này đã được lưu rồi")
+            return
+        }
         val logo = _uiState.value.logoBitmap?.takeIf { !it.isRecycled }
         _uiState.update { it.copy(isSaving = true) }
         viewModelScope.launch {

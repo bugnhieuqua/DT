@@ -23,6 +23,7 @@ import com.example.core.PreviewState
 import com.example.core.QueueItem
 import com.example.core.RadioChoice
 import com.example.core.SunoHandler
+import com.example.core.TikTokFallback
 import com.example.core.UrlParser
 import com.example.core.VideoQuality
 import com.example.core.WebMediaHandler
@@ -83,6 +84,7 @@ class NhacViewModel(application: Application) : AndroidViewModel(application) {
     private val sunoHandler = SunoHandler()
     private val googleDriveHandler = GoogleDriveHandler()
     private val webMediaHandler = WebMediaHandler()
+    private val tikTokFallback = TikTokFallback()
     private val youtubeDlEngine = YoutubeDlEngine(application)
     private val mediaStoreSaver = MediaStoreSaver(application)
 
@@ -168,7 +170,7 @@ class NhacViewModel(application: Application) : AndroidViewModel(application) {
         if (newFirst != null && oldFirst != newFirst && platform != PlatformType.GOOGLE_DRIVE) {
             autoCheckJob?.cancel()
             autoCheckJob = viewModelScope.launch {
-                delay(550L)
+                delay(250L)
                 if (_formState.value.parsedUrls.firstOrNull() == newFirst) {
                     onCheckPreview(silentIfUnavailable = true)
                 }
@@ -253,6 +255,7 @@ class NhacViewModel(application: Application) : AndroidViewModel(application) {
         val canUseYouTubeFastPreview = platform == PlatformType.YOUTUBE &&
             (UrlParser.extractYouTubeVideoId(firstUrl) != null || UrlParser.extractYouTubePlaylistId(firstUrl) != null)
         val isDirectHttp = platform == PlatformType.SUNO ||
+            platform == PlatformType.TIKTOK ||
             platform == PlatformType.GOOGLE_DRIVE ||
             UrlParser.isDirectMediaUrl(firstUrl)
         val isEngineReady = engineStatus.value is EngineStatus.Ready
@@ -272,6 +275,28 @@ class NhacViewModel(application: Application) : AndroidViewModel(application) {
                     when {
                         platform == PlatformType.SUNO ->
                             sunoHandler.toPreview(firstUrl) { call -> activePreviewCall.set(call) }
+                        platform == PlatformType.TIKTOK -> {
+                            // Fast HTTP TikWM preview (~0.4s) avoids booting embedded Python yt-dlp just for metadata
+                            try {
+                                val info = tikTokFallback.fetchMediaInfo(firstUrl) { call -> activePreviewCall.set(call) }
+                                activePreviewCall.set(null)
+                                MediaPreview(
+                                    url = firstUrl,
+                                    title = info.title,
+                                    platform = PlatformType.TIKTOK,
+                                    thumbnailUrl = info.coverUrl,
+                                    uploader = info.author
+                                )
+                            } catch (tkErr: Exception) {
+                                if (tkErr is kotlinx.coroutines.CancellationException) throw tkErr
+                                activePreviewCall.set(null)
+                                youtubeDlEngine.fetchPreview(
+                                    url = firstUrl,
+                                    cookieFilePath = cookiePath,
+                                    allowYtDlpFallback = isEngineReady
+                                )
+                            }
+                        }
                         platform == PlatformType.GOOGLE_DRIVE ->
                             googleDriveHandler.toPreview(firstUrl) { call -> activePreviewCall.set(call) }
                         UrlParser.isDirectMediaUrl(firstUrl) -> {
@@ -537,6 +562,10 @@ class NhacViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onStartDownload() {
+        if (sessionState.value.isDownloading) {
+            showSnackbar("Đang tải, vui lòng chờ hoặc hủy trước")
+            return
+        }
         val form = _formState.value
         if (!validateReadyToDownload(form)) return
         if (form.askSaveLocation) {
@@ -583,6 +612,10 @@ class NhacViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun launchValidatedDownload(targetTreeUri: String?, targetFolderLabel: String?) {
+        if (sessionState.value.isDownloading) {
+            showSnackbar("Đang tải, vui lòng chờ hoặc hủy trước")
+            return
+        }
         val form = _formState.value
         if (!validateReadyToDownload(form)) return
         val trimRange = if (form.trimEnabled) {

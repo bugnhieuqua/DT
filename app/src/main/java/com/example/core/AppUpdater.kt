@@ -75,7 +75,7 @@ object AppUpdater {
             val body = resp.body ?: throw IOException("Tệp APK rỗng")
             val total = body.contentLength().takeIf { it > 0L } ?: info.apkSizeBytes
             var got = 0L
-            val buf = ByteArray(16 * 1024)
+            val buf = ByteArray(64 * 1024)
             body.byteStream().use { input ->
                 FileOutputStream(outFile).use { output ->
                     while (true) {

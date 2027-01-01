@@ -64,8 +64,17 @@ object VideoCompressSessionHolder {
     private val _state = MutableStateFlow(VideoCompressSessionState())
     val state: StateFlow<VideoCompressSessionState> = _state.asStateFlow()
 
-    @Volatile
-    var pendingJob: VideoJobRequest? = null
+    private val pendingJobRef = java.util.concurrent.atomic.AtomicReference<VideoJobRequest?>(null)
+
+    fun setPendingJob(job: VideoJobRequest) {
+        pendingJobRef.set(job)
+    }
+
+    fun consumePendingJob(): VideoJobRequest? = pendingJobRef.getAndSet(null)
+
+    fun clearPendingJob() {
+        pendingJobRef.set(null)
+    }
 
     fun updateState(transform: (VideoCompressSessionState) -> VideoCompressSessionState) {
         _state.update(transform)
@@ -112,7 +121,11 @@ class VideoCompressService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_START -> {
-                val request = VideoCompressSessionHolder.pendingJob ?: run {
+                if (activeJob?.isActive == true) {
+                    VideoCompressSessionHolder.clearPendingJob()
+                    return START_NOT_STICKY
+                }
+                val request = VideoCompressSessionHolder.consumePendingJob() ?: run {
                     stopSelf()
                     return START_NOT_STICKY
                 }
@@ -179,7 +192,7 @@ class VideoCompressService : Service() {
                     it.copy(isRunning = false, speedText = "", etaText = "", statusDetail = "Đã hủy", lastMessage = "Đã hủy")
                 }
             } finally {
-                VideoCompressSessionHolder.pendingJob = null
+                VideoCompressSessionHolder.clearPendingJob()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
@@ -358,7 +371,8 @@ class VideoCompressService : Service() {
         private const val ACTION_CANCEL = "com.example.action.VIDEO_COMPRESS_CANCEL"
 
         fun start(context: Context, job: VideoJobRequest) {
-            VideoCompressSessionHolder.pendingJob = job
+            if (VideoCompressSessionHolder.state.value.isRunning) return
+            VideoCompressSessionHolder.setPendingJob(job)
             val intent = Intent(context, VideoCompressService::class.java).apply { action = ACTION_START }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)

@@ -92,7 +92,9 @@ open class MainActivity : ComponentActivity() {
         if (!isFloatingPanel) {
             enableEdgeToEdge()
         }
-        handleShareIntent(intent)
+        if (savedInstanceState == null) {
+            handleShareIntent(intent)
+        }
 
         val prefsRepo = (application as NhacApplication).preferencesRepository
 

@@ -52,7 +52,7 @@ object DirectDownloader {
             var lastReportMs = 0L
 
             targetFile.parentFile?.mkdirs()
-            val buffer = ByteArray(16 * 1024)
+            val buffer = ByteArray(64 * 1024)
             body.byteStream().use { input ->
                 FileOutputStream(targetFile).use { output ->
                     while (true) {

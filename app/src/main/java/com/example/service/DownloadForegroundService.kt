@@ -85,7 +85,12 @@ class DownloadForegroundService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_START -> {
-                val config = DownloadSessionHolder.pendingConfig ?: run {
+                // Guard active download so duplicate ACTION_START intents never save a second copy
+                if (downloadJob?.isActive == true) {
+                    DownloadSessionHolder.clearPendingConfig()
+                    return START_NOT_STICKY
+                }
+                val config = DownloadSessionHolder.consumePendingConfig() ?: run {
                     stopSelf()
                     return START_NOT_STICKY
                 }
@@ -597,7 +602,7 @@ class DownloadForegroundService : Service() {
                 }
             } finally {
                 sessionTempRoot.deleteRecursively()
-                DownloadSessionHolder.pendingConfig = null
+                DownloadSessionHolder.clearPendingConfig()
                 DownloadSessionHolder.cancelPendingDialogs()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
@@ -699,6 +704,7 @@ class DownloadForegroundService : Service() {
                         var totalBytes = 0L
                         var lastSaved: com.example.core.SaveResult? = null
                         setRes.files.forEachIndexed { idx, imgFile ->
+                            if (isCancelledFlag.get()) throw CancellationException()
                             val ext = imgFile.extension.ifBlank { "jpg" }
                             val mime = if (ext == "png") "image/png" else if (ext == "webp") "image/webp" else "image/jpeg"
                             totalBytes += imgFile.length()
@@ -1001,7 +1007,8 @@ class DownloadForegroundService : Service() {
         const val ACTION_CANCEL = "com.example.action.CANCEL_DOWNLOAD"
 
         fun start(context: Context, config: DownloadRequestConfig) {
-            DownloadSessionHolder.pendingConfig = config
+            if (DownloadSessionHolder.state.value.isDownloading) return
+            DownloadSessionHolder.setPendingConfig(config)
             val intent = Intent(context, DownloadForegroundService::class.java).apply {
                 action = ACTION_START
             }

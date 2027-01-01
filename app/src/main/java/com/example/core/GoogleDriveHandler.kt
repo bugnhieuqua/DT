@@ -214,7 +214,7 @@ class GoogleDriveHandler(baseClient: OkHttpClient = DirectDownloader.createHttpC
             var got = 0L
             tempDir.mkdirs()
             val outFile = File(tempDir, "drv_${System.currentTimeMillis()}.$ext")
-            val buf = ByteArray(16 * 1024)
+            val buf = ByteArray(64 * 1024)
             body.byteStream().use { input ->
                 FileOutputStream(outFile).use { output ->
                     while (true) {
@@ -332,7 +332,7 @@ class GoogleDriveHandler(baseClient: OkHttpClient = DirectDownloader.createHttpC
 
             tempDir.mkdirs()
             val targetFile = File(tempDir, "gdrive_${System.currentTimeMillis()}.$ext")
-            val buffer = ByteArray(16 * 1024)
+            val buffer = ByteArray(64 * 1024)
             body.byteStream().use { input ->
                 FileOutputStream(targetFile).use { output ->
                     while (true) {

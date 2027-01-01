@@ -51,6 +51,8 @@ class YoutubeDlEngine(private val context: Context) {
         val request = YoutubeDLRequest(url).apply {
             addOption("--no-warnings")
             addOption("--no-playlist")
+            addOption("--no-check-formats")
+            addOption("--socket-timeout", "15")
             if (!cookieFilePath.isNullOrBlank() && File(cookieFilePath).exists()) {
                 addOption("--cookies", cookieFilePath)
             }
@@ -190,18 +192,21 @@ class YoutubeDlEngine(private val context: Context) {
                 config = config,
                 outputDir = outputDir,
                 useSectionDownload = false,
+                skipAudioConvert = (config.format == MediaFormat.MP3),
                 onProgress = onProgress
             )
             if (isCancelled()) throw IOException("Đã hủy tải")
             onProgress(95f, "", "", "Đang cắt đoạn chính xác...")
-            val trimmedFile = trimLocalFileWithFfmpeg(
+            val trimmedFile = trimOrAdjustDirectDownload(
                 inputFile = fullFile,
-                trimRange = trim,
                 format = config.format,
                 audioBitrate = config.audioBitrate,
-                outputDir = outputDir
+                trimRange = trim,
+                outputDir = outputDir,
+                needsMp3Conversion = (config.format == MediaFormat.MP3 && !fullFile.extension.equals("mp3", ignoreCase = true)),
+                title = title
             )
-            fullFile.delete()
+            if (trimmedFile != fullFile) fullFile.delete()
             return trimmedFile to title
         }
 
@@ -222,6 +227,7 @@ class YoutubeDlEngine(private val context: Context) {
         outputDir: File,
         useSectionDownload: Boolean,
         embedThumbnail: Boolean = true,
+        skipAudioConvert: Boolean = false,
         onProgress: (percent: Float, speedText: String, etaText: String, statusDetail: String) -> Unit
     ): Pair<File, String> {
         outputDir.mkdirs()
@@ -229,6 +235,11 @@ class YoutubeDlEngine(private val context: Context) {
             addOption("--no-mtime")
             addOption("--no-playlist")
             addOption("--newline")
+            addOption("--concurrent-fragments", "4")
+            addOption("--http-chunk-size", "10M")
+            addOption("--socket-timeout", "20")
+            addOption("--retries", "3")
+            addOption("--fragment-retries", "3")
             addOption("--restrict-filenames")
             addOption("--windows-filenames")
             addOption("-o", File(outputDir, "%(title).90s.%(ext)s").absolutePath)
@@ -249,13 +260,15 @@ class YoutubeDlEngine(private val context: Context) {
                     } else {
                         addOption("-f", "bestaudio/best")
                     }
-                    addOption("-x")
-                    addOption("--audio-format", "mp3")
-                    addOption("--audio-quality", "${config.audioBitrate.kbps}K")
-                    addOption("--embed-metadata")
-                    if (embedThumbnail) {
-                        addOption("--embed-thumbnail")
-                        addOption("--convert-thumbnails", "jpg")
+                    if (!skipAudioConvert) {
+                        addOption("-x")
+                        addOption("--audio-format", "mp3")
+                        addOption("--audio-quality", "${config.audioBitrate.kbps}K")
+                        addOption("--embed-metadata")
+                        if (embedThumbnail) {
+                            addOption("--embed-thumbnail")
+                            addOption("--convert-thumbnails", "jpg")
+                        }
                     }
                 }
                 MediaFormat.MP4 -> {
@@ -290,7 +303,7 @@ class YoutubeDlEngine(private val context: Context) {
             }
         } catch (e: Exception) {
             if (activeYtDlpProcessId == processId) activeYtDlpProcessId = null
-            if (config.format == MediaFormat.MP3 && embedThumbnail) {
+            if (config.format == MediaFormat.MP3 && embedThumbnail && !skipAudioConvert) {
                 // Retry safely without thumbnail embedding if remote cover fails
                 val existing = findOutputFile(outputDir, "mp3")
                 if (existing != null) {
@@ -315,7 +328,8 @@ class YoutubeDlEngine(private val context: Context) {
             if (activeYtDlpProcessId == processId) activeYtDlpProcessId = null
         }
 
-        val resultFile = findOutputFile(outputDir, config.format.extension)
+        val preferredExt = if (skipAudioConvert) "" else config.format.extension
+        val resultFile = findOutputFile(outputDir, preferredExt)
             ?: throw IOException("Không tìm thấy tệp đầu ra sau khi tải xong")
         val titleBase = config.knownTitle?.takeIf { it.isNotBlank() } ?: resultFile.nameWithoutExtension
         return resultFile to UrlParser.sanitizeFileName(titleBase)
@@ -427,7 +441,7 @@ class YoutubeDlEngine(private val context: Context) {
     private fun findOutputFile(dir: File, preferredExt: String): File? {
         val files = dir.listFiles()?.filter { it.isFile && it.length() > 0L && !it.name.endsWith(".part") && !it.name.endsWith(".ytdl") }
             ?: return null
-        return files.firstOrNull { it.extension.equals(preferredExt, ignoreCase = true) }
+        return files.firstOrNull { preferredExt.isNotBlank() && it.extension.equals(preferredExt, ignoreCase = true) }
             ?: files.maxByOrNull { it.lastModified() }
     }
 

@@ -270,7 +270,7 @@ class ImagePdfViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun runJob(mime: String, onMessage: (String) -> Unit, block: suspend () -> Triple<SaveResult?, String, String>) {
-        activeJob?.cancel()
+        if (activeJob?.isActive == true) return
         _state.update { it.copy(isRunning = true, progress = 0f, lastResult = null, lastMime = mime, summaryText = "") }
         activeJob = viewModelScope.launch {
             try {
