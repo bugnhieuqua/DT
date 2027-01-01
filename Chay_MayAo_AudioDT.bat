@@ -17,12 +17,12 @@ if not "%BOOT%"=="1" (
   timeout /t 2 /nobreak >nul
   goto waitboot
 )
-set "APK_PATH=%~dp0app\build\outputs\apk\debug\AudioDT-x86_64-debug.apk"
+set "APK_PATH=%~dp0app\build\outputs\apk\debug\DT-x86_64-debug.apk"
 if exist "%APK_PATH%" (
-  echo Dang cai dat AudioDT Debug x86_64...
+  echo Dang cai dat DT Debug x86_64...
   adb -s emulator-5554 install -r -g "%APK_PATH%"
   adb -s emulator-5554 shell am start -n "com.audiodt.app/com.example.MainActivity"
-  echo Da mo AudioDT tren may ao emulator-5554!
+  echo Da mo DT tren may ao emulator-5554!
 ) else (
   echo May ao emulator-5554 da san sang! Chay ".\gradlew.bat assembleDebug" de build APK.
 )

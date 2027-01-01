@@ -18,7 +18,7 @@ android {
   }
 
   base {
-    archivesName.set("AudioDT")
+    archivesName.set("DT")
   }
 
   splits {
