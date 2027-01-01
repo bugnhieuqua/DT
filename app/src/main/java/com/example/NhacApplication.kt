@@ -1,6 +1,8 @@
 package com.example
 
+import android.app.Activity
 import android.app.Application
+import android.os.Bundle
 import com.example.core.EngineStatus
 import com.example.data.PreferencesRepository
 import com.yausername.ffmpeg.FFmpeg
@@ -23,9 +25,35 @@ class NhacApplication : Application() {
     private val _engineStatus = MutableStateFlow<EngineStatus>(EngineStatus.Initializing)
     val engineStatus: StateFlow<EngineStatus> = _engineStatus.asStateFlow()
 
+    private val _isAnyDtUiVisible = MutableStateFlow(false)
+    val isAnyDtUiVisible: StateFlow<Boolean> = _isAnyDtUiVisible.asStateFlow()
+
+    private var startedActivityCount = 0
+
     override fun onCreate() {
         super.onCreate()
         preferencesRepository = PreferencesRepository(this)
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityStarted(activity: Activity) {
+                if (activity is MainActivity || activity is BubblePanelActivity) {
+                    startedActivityCount++
+                    _isAnyDtUiVisible.value = startedActivityCount > 0
+                }
+            }
+
+            override fun onActivityStopped(activity: Activity) {
+                if (activity is MainActivity || activity is BubblePanelActivity) {
+                    startedActivityCount = (startedActivityCount - 1).coerceAtLeast(0)
+                    _isAnyDtUiVisible.value = startedActivityCount > 0
+                }
+            }
+
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
+            override fun onActivityResumed(activity: Activity) {}
+            override fun onActivityPaused(activity: Activity) {}
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
+            override fun onActivityDestroyed(activity: Activity) {}
+        })
         initEngineAsync()
     }
 

@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -19,6 +20,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -41,6 +43,7 @@ import com.example.core.DocxPdfCore
 import com.example.core.QueueItem
 import com.example.core.UserPreferences
 import com.example.core.VideoAdvisor
+import com.example.service.FloatingBubbleService
 import com.example.ui.NhacScreen
 import com.example.ui.NhacViewModel
 import com.example.ui.studio.MoreToolsScreen
@@ -62,7 +65,9 @@ import com.example.ui.tools.VideoHubScreen
 import com.example.ui.tools.VideoHubViewModel
 import kotlinx.coroutines.launch
 
-class MainActivity : ComponentActivity() {
+open class MainActivity : ComponentActivity() {
+
+    protected open val isFloatingPanel: Boolean = false
 
     private val nhacViewModel: NhacViewModel by viewModels()
     private val driveViewModel: DriveFilesViewModel by viewModels()
@@ -74,10 +79,18 @@ class MainActivity : ComponentActivity() {
 
     private var pendingForceDownloadTab by mutableStateOf(false)
     private var pendingShareHub by mutableStateOf<String?>(null)
+    private var pendingEnableBubbleAfterPermission = false
+
+    @Composable
+    protected open fun WrapContent(isDarkTheme: Boolean, content: @Composable () -> Unit) {
+        content()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        if (!isFloatingPanel) {
+            enableEdgeToEdge()
+        }
         handleShareIntent(intent)
 
         val prefsRepo = (application as NhacApplication).preferencesRepository
@@ -92,10 +105,45 @@ class MainActivity : ComponentActivity() {
 
             // Status bar sits on the Berry Rose gradient header -> always crisp white icons
             val view = LocalView.current
-            SideEffect {
-                val controller = WindowCompat.getInsetsController(window, view)
-                controller.isAppearanceLightStatusBars = false
-                controller.isAppearanceLightNavigationBars = !formState.isDarkTheme
+            if (!isFloatingPanel) {
+                SideEffect {
+                    val controller = WindowCompat.getInsetsController(window, view)
+                    controller.isAppearanceLightStatusBars = false
+                    controller.isAppearanceLightNavigationBars = !formState.isDarkTheme
+                }
+            }
+
+            // Ensure bubble service stays aligned with persisted preference (default false)
+            LaunchedEffect(prefs.bubbleEnabled) {
+                if (prefs.bubbleEnabled && FloatingBubbleService.canDrawOverlays(this@MainActivity)) {
+                    FloatingBubbleService.start(this@MainActivity)
+                }
+            }
+
+            val toggleBubble: (Boolean) -> Unit = { enable ->
+                if (!enable) {
+                    pendingEnableBubbleAfterPermission = false
+                    FloatingBubbleService.stop(this@MainActivity)
+                    scope.launch { prefsRepo.setBubbleEnabled(false) }
+                } else if (FloatingBubbleService.canDrawOverlays(this@MainActivity)) {
+                    scope.launch { prefsRepo.setBubbleEnabled(true) }
+                    FloatingBubbleService.start(this@MainActivity)
+                    nhacViewModel.showSnackbar("Đã bật bong bóng DT Studio")
+                } else {
+                    pendingEnableBubbleAfterPermission = true
+                    runCatching {
+                        startActivity(
+                            Intent(
+                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:$packageName")
+                            )
+                        )
+                    }.onFailure {
+                        pendingEnableBubbleAfterPermission = false
+                        nhacViewModel.showSnackbar("Không mở được cài đặt quyền hiển thị trên ứng dụng khác")
+                    }
+                    nhacViewModel.showSnackbar("Cấp quyền 'Hiển thị trên ứng dụng khác' rồi quay lại")
+                }
             }
 
             var activeHubId by remember { mutableStateOf(ToolRegistry.TAB_DOWNLOAD) }
@@ -199,6 +247,7 @@ class MainActivity : ComponentActivity() {
             }
 
             NhacTheme(darkTheme = formState.isDarkTheme) {
+                WrapContent(isDarkTheme = formState.isDarkTheme) {
                 availableUpdate?.let { upd ->
                     AlertDialog(
                         onDismissRequest = { if (!isDownloadingUpdate) availableUpdate = null },
@@ -358,6 +407,8 @@ class MainActivity : ComponentActivity() {
                             onShowMessage = nhacViewModel::showSnackbar
                         )
                         else -> MoreToolsScreen(
+                            bubbleEnabled = prefs.bubbleEnabled,
+                            onToggleBubble = toggleBubble,
                             isCheckingUpdate = isCheckingUpdate,
                             onCheckUpdate = { triggerUpdateCheck(true) },
                             onSelectTool = { tool ->
@@ -370,12 +421,24 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 }
+                }
             }
         }
     }
 
     override fun onResume() {
         super.onResume()
+        if (pendingEnableBubbleAfterPermission) {
+            pendingEnableBubbleAfterPermission = false
+            if (FloatingBubbleService.canDrawOverlays(this)) {
+                val repo = (application as NhacApplication).preferencesRepository
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                    repo.setBubbleEnabled(true)
+                }
+                FloatingBubbleService.start(this)
+                nhacViewModel.showSnackbar("Đã bật bong bóng DT Studio")
+            }
+        }
         window.decorView.post {
             nhacViewModel.onCheckClipboardSuggestion(readClipboardText())
         }

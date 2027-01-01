@@ -28,6 +28,7 @@ class PreferencesRepository(private val context: Context) {
         val CUSTOM_FOLDER_LABEL = stringPreferencesKey("custom_folder_label")
         val LAST_TAB_ID = stringPreferencesKey("last_tab_id")
         val PINNED_TOOL_IDS = stringPreferencesKey("pinned_tool_ids")
+        val BUBBLE_ENABLED = booleanPreferencesKey("bubble_enabled")
     }
 
     val preferences: Flow<UserPreferences> = context.nhacDataStore.data.map { prefs ->
@@ -49,7 +50,8 @@ class PreferencesRepository(private val context: Context) {
                 ?.map { it.trim() }
                 ?.filter { it.isNotEmpty() }
                 ?.takeIf { it.isNotEmpty() }
-                ?: listOf("audio", "video_compress", "qr")
+                ?: listOf("audio", "video_compress", "qr"),
+            bubbleEnabled = prefs[Keys.BUBBLE_ENABLED] ?: false
         )
     }
 
@@ -91,5 +93,9 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setPinnedToolIds(ids: List<String>) {
         context.nhacDataStore.edit { it[Keys.PINNED_TOOL_IDS] = ids.joinToString(",") }
+    }
+
+    suspend fun setBubbleEnabled(enabled: Boolean) {
+        context.nhacDataStore.edit { it[Keys.BUBBLE_ENABLED] = enabled }
     }
 }

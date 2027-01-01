@@ -381,4 +381,14 @@ class StudioCoreUnitTest {
         assertTrue(ToolRegistry.searchTools("excel").any { it.parentHubId == ToolRegistry.TAB_DOCUMENTS })
         assertTrue(ToolRegistry.searchTools("tai lieu").any { it.parentHubId == ToolRegistry.TAB_DOCUMENTS })
     }
+
+    @Test
+    fun bubbleMath_snapsToNearestEdgeClampsYAndDetectsDismissZone() {
+        assertEquals(20, com.example.service.BubbleMath.snapToEdgeX(currentX = 120, bubbleWidthPx = 100, screenWidthPx = 1080, marginPx = 20))
+        assertEquals(960, com.example.service.BubbleMath.snapToEdgeX(currentX = 700, bubbleWidthPx = 100, screenWidthPx = 1080, marginPx = 20))
+        assertEquals(80, com.example.service.BubbleMath.clampY(-50, bubbleHeightPx = 100, screenHeightPx = 2400, topSafePx = 80, bottomSafePx = 120))
+        assertEquals(2180, com.example.service.BubbleMath.clampY(2500, bubbleHeightPx = 100, screenHeightPx = 2400, topSafePx = 80, bottomSafePx = 120))
+        assertTrue(com.example.service.BubbleMath.isInsideDismissZone(540f, 2240f, 1080, 2400, 160, 120f))
+        assertFalse(com.example.service.BubbleMath.isInsideDismissZone(200f, 1000f, 1080, 2400, 160, 120f))
+    }
 }

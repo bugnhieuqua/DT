@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.ui.components.StudioFlatSection
 import com.example.ui.components.StudioSectionBand
+import com.example.ui.components.SunMoonToggle
 
 /**
  * Zalo-style flat "Xem thêm" screen exposing every individual tool openly in one place.
@@ -42,6 +43,8 @@ import com.example.ui.components.StudioSectionBand
 @Composable
 fun MoreToolsScreen(
     onSelectTool: (StudioTool) -> Unit,
+    bubbleEnabled: Boolean = false,
+    onToggleBubble: (Boolean) -> Unit = {},
     isCheckingUpdate: Boolean = false,
     onCheckUpdate: () -> Unit = {}
 ) {
@@ -100,6 +103,35 @@ fun MoreToolsScreen(
                     }
                     if (idx < grouped.lastIndex) {
                         StudioSectionBand()
+                    }
+                }
+                StudioSectionBand()
+                StudioFlatSection(verticalPadding = 10) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Bong bóng ứng dụng",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (bubbleEnabled) "Đang bật - chạm bong bóng mở cửa sổ nổi" else "Tắt (bật để mở nhanh kiểu Messenger)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        SunMoonToggle(
+                            checked = bubbleEnabled,
+                            onCheckedChange = onToggleBubble,
+                            contentDescriptionLabel = "Bật tắt bong bóng ứng dụng",
+                            testTag = "bubble_sun_moon_toggle"
+                        )
                     }
                 }
                 StudioSectionBand()

@@ -169,7 +169,8 @@ data class UserPreferences(
     val customTreeUri: String? = null,
     val customFolderLabel: String? = null,
     val lastTabId: String = "audio",
-    val pinnedToolIds: List<String> = listOf("audio", "video_compress", "qr")
+    val pinnedToolIds: List<String> = listOf("audio", "video_compress", "qr"),
+    val bubbleEnabled: Boolean = false
 )
 
 data class DownloadSessionState(
