@@ -1,6 +1,10 @@
 package com.example
 
 import android.content.Intent
+import android.graphics.Color as AndroidColor
+import android.graphics.drawable.ColorDrawable
+import android.os.Bundle
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -40,6 +44,11 @@ class BubblePanelActivity : MainActivity() {
 
     override val isFloatingPanel: Boolean = true
 
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
+    }
+
     @Composable
     override fun WrapContent(isDarkTheme: Boolean, content: @Composable () -> Unit) {
         val colorScheme = MaterialTheme.colorScheme
@@ -47,7 +56,7 @@ class BubblePanelActivity : MainActivity() {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Transparent)
+                .background(Color.Black.copy(alpha = 0.45f))
                 .imePadding()
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -66,7 +75,7 @@ class BubblePanelActivity : MainActivity() {
                     ) { /* consume clicks inside card so dim backdrop won't close */ },
                 shape = RoundedCornerShape(22.dp),
                 color = colorScheme.background,
-                shadowElevation = 18.dp
+                border = BorderStroke(1.dp, colorScheme.outlineVariant)
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
                     // Compact floating window handle + Open Full + Collapse to Bubble

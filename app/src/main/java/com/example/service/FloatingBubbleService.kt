@@ -10,8 +10,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -154,23 +159,17 @@ class FloatingBubbleService : Service() {
         }
         bubbleParams = params
 
-        val bg = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(Color.WHITE)
-            setStroke(dp(2f), Color.parseColor("#E11D48"))
-        }
-
+        // Render bubble + soft drop shadow into a single transparent Bitmap (zero WindowManager
+        // elevation / surfaceInsets, avoiding opaque black boxes on Android 14-16 / gfxstream).
+        val bubbleBitmap = createBubbleBitmap(bubbleSizePx)
         val container = FrameLayout(this).apply {
-            background = bg
-            elevation = dp(10f).toFloat()
             contentDescription = "DT Studio bong bóng"
-            val logo = ImageView(context).apply {
-                setImageResource(R.drawable.ic_dtstudio_logo_3d)
+            setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+            val img = ImageView(context).apply {
+                setImageBitmap(bubbleBitmap)
                 scaleType = ImageView.ScaleType.FIT_CENTER
-                val pad = dp(9f)
-                setPadding(pad, pad, pad, pad)
             }
-            addView(logo, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            addView(img, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
 
         var downRawX = 0f
@@ -277,7 +276,7 @@ class FloatingBubbleService : Service() {
         val target = FrameLayout(this).apply {
             background = circle
             visibility = View.GONE
-            elevation = dp(12f).toFloat()
+            setLayerType(View.LAYER_TYPE_SOFTWARE, null)
             val label = TextView(context).apply {
                 text = "×"
                 setTextColor(Color.WHITE)
@@ -350,6 +349,43 @@ class FloatingBubbleService : Service() {
         }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
+    }
+
+    private fun createBubbleBitmap(sizePx: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val shadowPad = dp(4f).toFloat()
+        val cx = sizePx / 2f
+        val cy = sizePx / 2f - dp(1f).toFloat()
+        val r = (sizePx / 2f) - shadowPad
+
+        // Soft drop shadow drawn directly into alpha channel
+        val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            setShadowLayer(dp(3.5f).toFloat(), 0f, dp(1.5f).toFloat(), Color.argb(95, 0, 0, 0))
+        }
+        canvas.drawCircle(cx, cy, r, shadowPaint)
+
+        // Crisp Berry Rose outer border ring
+        val strokeW = dp(2f).toFloat()
+        val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = strokeW
+            color = Color.parseColor("#E11D48")
+        }
+        canvas.drawCircle(cx, cy, r - strokeW / 2f, ringPaint)
+
+        // Centered 3D DT monogram
+        val rawLogo = BitmapFactory.decodeResource(resources, R.drawable.ic_dtstudio_logo_3d)
+        if (rawLogo != null) {
+            val targetW = (r * 1.40f)
+            val ratio = rawLogo.height.toFloat() / rawLogo.width.coerceAtLeast(1).toFloat()
+            val targetH = targetW * ratio
+            val dst = RectF(cx - targetW / 2f, cy - targetH / 2f, cx + targetW / 2f, cy + targetH / 2f)
+            canvas.drawBitmap(rawLogo, null, dst, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+            rawLogo.recycle()
+        }
+        return bmp
     }
 
     private fun screenSize(): Pair<Int, Int> {
