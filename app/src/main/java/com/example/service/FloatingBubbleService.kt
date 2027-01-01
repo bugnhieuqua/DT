@@ -14,9 +14,11 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -359,26 +361,37 @@ class FloatingBubbleService : Service() {
         val cy = sizePx / 2f - dp(1f).toFloat()
         val r = (sizePx / 2f) - shadowPad
 
-        // Soft drop shadow drawn directly into alpha channel
+        // Soft drop shadow drawn first (avoids shader+shadow quirks on older Skia/API 24+)
         val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            setShadowLayer(dp(3.5f).toFloat(), 0f, dp(1.5f).toFloat(), Color.argb(95, 0, 0, 0))
+            color = Color.parseColor("#E11D48")
+            setShadowLayer(dp(3.5f).toFloat(), 0f, dp(1.5f).toFloat(), Color.argb(100, 0, 0, 0))
         }
         canvas.drawCircle(cx, cy, r, shadowPaint)
 
-        // Crisp Berry Rose outer border ring
-        val strokeW = dp(2f).toFloat()
+        // Berry Rose - Coral Pink linear gradient matching the app header
+        val gradientPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                cx - r, cy - r, cx + r, cy + r,
+                Color.parseColor("#E11D48"),
+                Color.parseColor("#FB7185"),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawCircle(cx, cy, r, gradientPaint)
+
+        // Subtle translucent white rim so the bubble reads cleanly over any wallpaper
+        val strokeW = dp(1.5f).toFloat()
         val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = strokeW
-            color = Color.parseColor("#E11D48")
+            color = Color.argb(120, 255, 255, 255)
         }
         canvas.drawCircle(cx, cy, r - strokeW / 2f, ringPaint)
 
         // Centered 3D DT monogram
         val rawLogo = BitmapFactory.decodeResource(resources, R.drawable.ic_dtstudio_logo_3d)
         if (rawLogo != null) {
-            val targetW = (r * 1.40f)
+            val targetW = (r * 1.44f)
             val ratio = rawLogo.height.toFloat() / rawLogo.width.coerceAtLeast(1).toFloat()
             val targetH = targetW * ratio
             val dst = RectF(cx - targetW / 2f, cy - targetH / 2f, cx + targetW / 2f, cy + targetH / 2f)

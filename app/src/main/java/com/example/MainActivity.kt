@@ -41,7 +41,6 @@ import com.example.core.AppUpdateInfo
 import com.example.core.AppUpdater
 import com.example.core.DocxPdfCore
 import com.example.core.QueueItem
-import com.example.core.UserPreferences
 import com.example.core.VideoAdvisor
 import com.example.service.FloatingBubbleService
 import com.example.ui.NhacScreen
@@ -63,6 +62,7 @@ import com.example.ui.tools.QrToolScreen
 import com.example.ui.tools.QrToolViewModel
 import com.example.ui.tools.VideoHubScreen
 import com.example.ui.tools.VideoHubViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 open class MainActivity : ComponentActivity() {
@@ -96,12 +96,21 @@ open class MainActivity : ComponentActivity() {
         val prefsRepo = (application as NhacApplication).preferencesRepository
 
         setContent {
-            val prefs by prefsRepo.preferences.collectAsStateWithLifecycle(initialValue = UserPreferences())
+            // Wait for DataStore first emission so theme and active tab render accurately on frame 1 (no flash/jump)
+            val loadedPrefs by prefsRepo.preferences.collectAsStateWithLifecycle(initialValue = null)
+            val prefs = loadedPrefs ?: return@setContent
             val formState by nhacViewModel.formState.collectAsStateWithLifecycle()
             val engineStatus by nhacViewModel.engineStatus.collectAsStateWithLifecycle()
             val sessionState by nhacViewModel.sessionState.collectAsStateWithLifecycle()
             val videoSession by videoHubViewModel.sessionState.collectAsStateWithLifecycle()
             val scope = rememberCoroutineScope()
+
+            // Use persisted theme until ViewModel catches up once, keeping later toggles instant
+            var themeSynced by remember { mutableStateOf(false) }
+            LaunchedEffect(formState.isDarkTheme, prefs.isDarkTheme) {
+                if (!themeSynced && formState.isDarkTheme == prefs.isDarkTheme) themeSynced = true
+            }
+            val effectiveDarkTheme = if (themeSynced) formState.isDarkTheme else prefs.isDarkTheme
 
             // Status bar sits on the Berry Rose gradient header -> always crisp white icons
             val view = LocalView.current
@@ -109,7 +118,7 @@ open class MainActivity : ComponentActivity() {
                 SideEffect {
                     val controller = WindowCompat.getInsetsController(window, view)
                     controller.isAppearanceLightStatusBars = false
-                    controller.isAppearanceLightNavigationBars = !formState.isDarkTheme
+                    controller.isAppearanceLightNavigationBars = !effectiveDarkTheme
                 }
             }
 
@@ -146,10 +155,14 @@ open class MainActivity : ComponentActivity() {
                 }
             }
 
-            var activeHubId by remember { mutableStateOf(ToolRegistry.TAB_DOWNLOAD) }
+            var activeHubId by remember {
+                mutableStateOf(
+                    if (pendingForceDownloadTab) ToolRegistry.TAB_DOWNLOAD
+                    else ToolRegistry.resolveHubId(prefs.lastTabId)
+                )
+            }
             var activeModeHint by remember { mutableStateOf<String?>(null) }
             var modeHintSeq by remember { mutableStateOf(0) }
-            var tabSynced by remember { mutableStateOf(false) }
 
             var isCheckingUpdate by remember { mutableStateOf(false) }
             var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
@@ -177,15 +190,10 @@ open class MainActivity : ComponentActivity() {
                 }
             }
 
-            // Silent update check once per launch via GitHub Releases
-            LaunchedEffect(Unit) { triggerUpdateCheck(false) }
-
-            LaunchedEffect(prefs.lastTabId) {
-                if (!tabSynced) {
-                    tabSynced = true
-                    activeHubId = if (pendingForceDownloadTab) ToolRegistry.TAB_DOWNLOAD else ToolRegistry.resolveHubId(prefs.lastTabId)
-                    pendingForceDownloadTab = false
-                }
+            // Defer silent update check so cold launch renders smoothly first
+            LaunchedEffect(Unit) {
+                delay(1500L)
+                triggerUpdateCheck(false)
             }
 
             LaunchedEffect(pendingForceDownloadTab) {
@@ -227,7 +235,10 @@ open class MainActivity : ComponentActivity() {
                     val granted = ContextCompat.checkSelfPermission(
                         this@MainActivity, Manifest.permission.POST_NOTIFICATIONS
                     ) == PackageManager.PERMISSION_GRANTED
-                    if (!granted) notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    if (!granted) {
+                        delay(800L)
+                        notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
                 }
             }
 
@@ -246,8 +257,8 @@ open class MainActivity : ComponentActivity() {
                 scope.launch { prefsRepo.setLastTabId(activeHubId) }
             }
 
-            NhacTheme(darkTheme = formState.isDarkTheme) {
-                WrapContent(isDarkTheme = formState.isDarkTheme) {
+            NhacTheme(darkTheme = effectiveDarkTheme) {
+                WrapContent(isDarkTheme = effectiveDarkTheme) {
                 availableUpdate?.let { upd ->
                     AlertDialog(
                         onDismissRequest = { if (!isDownloadingUpdate) availableUpdate = null },
@@ -306,7 +317,7 @@ open class MainActivity : ComponentActivity() {
                 }
                 StudioShell(
                     activeTabId = activeHubId,
-                    isDarkTheme = formState.isDarkTheme,
+                    isDarkTheme = effectiveDarkTheme,
                     engineStatus = engineStatus,
                     downloadRunningPercent = if (sessionState.isDownloading) sessionState.progressPercent.toInt() else null,
                     videoRunningPercent = if (videoSession.isRunning) videoSession.progressPercent.toInt() else null,
@@ -315,7 +326,8 @@ open class MainActivity : ComponentActivity() {
                     onToggleTheme = nhacViewModel::onToggleTheme,
                     onUpdateYtDlp = nhacViewModel::onUpdateYtDlp,
                     onShowMessage = nhacViewModel::showSnackbar,
-                    onConsumeSnackbar = nhacViewModel::onConsumeSnackbar
+                    onConsumeSnackbar = nhacViewModel::onConsumeSnackbar,
+                    isFloatingPanel = isFloatingPanel
                 ) { hubId ->
                     when (hubId) {
                         ToolRegistry.TAB_DOWNLOAD -> NhacScreen(

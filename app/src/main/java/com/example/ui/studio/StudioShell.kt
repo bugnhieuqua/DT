@@ -81,6 +81,7 @@ fun StudioShell(
     onUpdateYtDlp: () -> Unit,
     onShowMessage: (String) -> Unit,
     onConsumeSnackbar: () -> Unit,
+    isFloatingPanel: Boolean = false,
     content: @Composable (activeHubId: String) -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -161,7 +162,8 @@ fun StudioShell(
                     onSelectTab = { id -> onSelectTab(id, null) },
                     onOpenSearch = { showQuickSearch = true },
                     onToggleTheme = onToggleTheme,
-                    onUpdateYtDlp = onUpdateYtDlp
+                    onUpdateYtDlp = onUpdateYtDlp,
+                    isFloatingPanel = isFloatingPanel
                 )
             },
             bottomBar = {
@@ -169,7 +171,8 @@ fun StudioShell(
                     StudioBottomNavBar(
                         tabs = navTabs,
                         activeTabId = resolvedHubId,
-                        onSelectTab = { id -> onSelectTab(id, null) }
+                        onSelectTab = { id -> onSelectTab(id, null) },
+                        applyNavigationBarPadding = !isFloatingPanel
                     )
                 }
             }
@@ -201,7 +204,8 @@ private fun StudioGradientTopHeader(
     onSelectTab: (String) -> Unit,
     onOpenSearch: () -> Unit,
     onToggleTheme: () -> Unit,
-    onUpdateYtDlp: () -> Unit
+    onUpdateYtDlp: () -> Unit,
+    isFloatingPanel: Boolean = false
 ) {
     val semantics = LocalNhacSemanticColors.current
     val isBusy = engineStatus is EngineStatus.Initializing || engineStatus is EngineStatus.Updating
@@ -210,7 +214,7 @@ private fun StudioGradientTopHeader(
         modifier = Modifier
             .fillMaxWidth()
             .background(semantics.headerGradient)
-            .statusBarsPadding()
+            .then(if (isFloatingPanel) Modifier else Modifier.statusBarsPadding())
     ) {
         Row(
             modifier = Modifier

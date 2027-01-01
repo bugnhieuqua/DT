@@ -3,6 +3,7 @@ package com.example
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
+import android.os.Process
 import com.example.core.EngineStatus
 import com.example.data.PreferencesRepository
 import com.yausername.ffmpeg.FFmpeg
@@ -10,6 +11,7 @@ import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -61,6 +63,9 @@ class NhacApplication : Application() {
         if (_engineStatus.value is EngineStatus.Ready) return
         _engineStatus.value = EngineStatus.Initializing
         appScope.launch {
+            delay(300L)
+            val prevPriority = Process.getThreadPriority(Process.myTid())
+            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
             try {
                 YoutubeDL.getInstance().init(this@NhacApplication)
                 FFmpeg.getInstance().init(this@NhacApplication)
@@ -74,6 +79,8 @@ class NhacApplication : Application() {
                 val msg = e.localizedMessage?.takeIf { it.isNotBlank() }
                     ?: "Không đủ dung lượng hoặc lỗi giải nén thư viện"
                 _engineStatus.value = EngineStatus.Error(msg)
+            } finally {
+                runCatching { Process.setThreadPriority(prevPriority) }
             }
         }
     }

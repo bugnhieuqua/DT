@@ -74,14 +74,15 @@ fun StudioBottomNavBar(
     tabs: List<NavTabItem>,
     activeTabId: String,
     onSelectTab: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    applyNavigationBarPadding: Boolean = true
 ) {
     val colorScheme = MaterialTheme.colorScheme
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = colorScheme.surface
     ) {
-        Column(modifier = Modifier.navigationBarsPadding()) {
+        Column(modifier = if (applyNavigationBarPadding) Modifier.navigationBarsPadding() else Modifier) {
             HorizontalDivider(thickness = 1.dp, color = colorScheme.outline)
             Row(
                 modifier = Modifier
