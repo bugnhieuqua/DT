@@ -1,152 +1,124 @@
-# `DT Studio` Android (nền dự án `G:\AudioDT` — Kotlin · Jetpack Compose Material 3)
+# DT Studio
 
-Hướng dẫn cài đặt môi trường trên máy mới, chạy test, mở Emulator, build APK và bản thiết kế chốt để hợp nhất toàn bộ 10 công cụ vào **1 ứng dụng Android duy nhất (`DT Studio`)** trên nền dự án `G:\AudioDT` *(giữ nguyên tên thư mục `G:\AudioDT`, đổi tên sau)*.
+Bộ công cụ đa năng 100% offline-first cho **Android (`DT`)** và **Windows (`DT.exe`)**, tự động cập nhật trực tiếp từ GitHub Releases (`bugnhieuqua/DT`).
 
----
-
-## 1. Dự án hiện đang có gì?
-
-```text
-G:\AudioDT\
-├── app\build.gradle.kts        # applicationId: com.audiodt.app | compileSdk 37.0 | minSdk 24 | ABI split arm64-v8a & x86_64
-├── gradle\libs.versions.toml   # Compose BOM, Material 3, Coroutines, OkHttp, Coil, DataStore, CameraX, Navigation, youtubedl-android + ffmpeg
-├── gradle\wrapper\             # Gradle 9.3.1 (tự tải khi chạy .\gradlew.bat)
-├── debug.keystore              # Keystore ký bản Debug (pass: android, alias: androiddebugkey)
-├── my-upload-key.jks           # Keystore ký bản Release (dùng qua biến môi trường)
-├── Chay_MayAo_AudioDT.bat      # Mở nhanh máy ảo medium_phone & cài APK
-└── app\src\main\java\com\example\
-    ├── MainActivity.kt, NhacApplication.kt
-    ├── core\                   # ĐÃ CÓ SẴN: YoutubeDlEngine (có locateFfmpegBinary!), YouTubeFastApi, TikTokFallback,
-    │                           #            SunoHandler, GoogleDriveHandler, WebMediaHandler, MediaStoreSaver, UrlParser
-    ├── service\                # ĐÃ CÓ SẴN: DownloadForegroundService, DownloadSessionHolder
-    ├── data\                   # ĐÃ CÓ SẴN: PreferencesRepository (DataStore, không lưu lịch sử)
-    └── ui\                     # ĐÃ CÓ SẴN: NhacScreen, NhacViewModel, theme\, components\
-```
+- **Phiên bản Android hiện tại:** `v1.4.3` (`versionCode = 8`, `applicationId = com.audiodt.app`)
+- **Bản APK khuyến nghị:** `DT-arm64-v8a-slim.apk` (`56.87 MB`, R8 + rút gọn tài nguyên, ký chung `debug.keystore` để cài đè từ `v1.4.2`)
+- **Phiên bản Windows hiện tại:** `DT.exe` (`34.67 MB`, `v1.4.2`, FFmpeg tách rời tự tải 1 lần khi máy chưa có)
+- **Giấy phép dự án:** [GNU General Public License v3.0 (GPL-3.0)](./LICENSE)
 
 ---
 
-## 2. Cài đặt môi trường trên máy Windows mới
+## 1. Tính năng chính
 
-| Thành phần | Phiên bản yêu cầu | Ghi chú |
-| :--- | :--- | :--- |
-| **JDK** | **JDK 17** ([Eclipse Temurin 17](https://adoptium.net/)) | Đã test trên `17.0.21`. Robolectric ghim `sdk = 34` tương thích JDK 17 *(hoặc dùng JDK 21)*. |
-| **Android Studio / Android SDK** | `platforms;android-34`, `platforms;android-37.0`, `build-tools;34.0.0`, `build-tools;36.0.0`, `platform-tools`, `emulator` | Tạo 1 máy ảo AVD (`x86_64`, ví dụ `medium_phone`) trong Device Manager để test trực tiếp. |
-| **Gradle** | `9.3.1` | Dùng `.\gradlew.bat` sẵn trong dự án, không cần cài Gradle rời. |
+### Android (`E:\DT`)
+- **Tải về (MP3 / MP4 / Drive / TikTok):**
+  - Hỗ trợ YouTube (InnerTube fast path), TikTok (ưu tiên tải trực tiếp không logo qua TikWM HTTP), Suno, Google Drive (tải video, nhạc, ảnh và tệp thường), liên kết web trực tiếp.
+  - MP3 **không tải và không nhúng ảnh bìa/logo**; bỏ qua bước re-encode FFmpeg khi tệp gốc đã là MP3 và không cắt đoạn.
+  - Cắt đoạn thời gian, phát hiện link tự động khi dán, tự nhận diện nguồn và chống tải trùng.
+- **Xử lý Video:** Nén video (có cố vấn chống vỡ hình), cắt đoạn, tách MP3, gộp video (tự chuẩn hóa độ phân giải và âm thanh im lặng).
+- **Ảnh, PDF & Tài liệu chuyển đổi:** Nén/đổi định dạng ảnh (`JPG/PNG/WEBP`), `Ảnh -> PDF`, gộp/tách PDF, `DOCX <-> PDF`.
+- **Mã QR:** Tạo QR `1024 x 1024 PNG` (có logo giữa), nút sao chép ảnh QR trực tiếp vào Clipboard, quét từ ảnh và CameraX trực tiếp.
+- **Quét tệp trùng & Thùng rác:** Quét SHA-256 2 lớp, đề xuất giữ tệp gốc (người dùng tự chọn xóa), xem và dọn sạch thùng rác.
+- **Trình duyệt Tài liệu & Xem Office 100% Offline:**
+  - Quét `Tất cả / DOC / Excel / PPT / TXT / PDF` từ `MediaStore` và thư mục SAF đã cấp quyền.
+  - Xem trực tiếp trong app không cần mạng: `PDF` (native `PdfRenderer`), `DOCX` (`docx-preview`), `XLSX / XLS / CSV / ODS` (`SheetJS`), `PPTX` (trình dựng slide OOXML cục bộ), `TXT / MD / LOG / JSON / XML` (có tìm chữ & highlight).
+  - Tệp cũ `.doc / .ppt` mở bằng ứng dụng ngoài qua menu `Mở bằng app khác`.
+  - WebView xem Office khóa hoàn toàn mạng (`blockNetworkLoads = true`, chặn mọi host ngoài `office.dt.local`, chặn path traversal `..`).
+- **Bong bóng nổi:** Mặc định tắt, bật trong mục `Xem thêm` (chạy nền, giữ trạng thái đồng bộ, kéo lên đầu kiểu Messenger).
+- **Tự cập nhật:** Kiểm tra `https://api.github.com/repos/bugnhieuqua/DT/releases/latest` và cài đè trong app.
 
-### Bước 2.1 — Kiểm tra JDK & cấu hình Android SDK (PowerShell)
-
-```powershell
-# 1) Kiểm tra Java
-java -version
-
-# 2) Đặt biến môi trường Android SDK (đổi đường dẫn đúng với máy mới)
-$env:ANDROID_HOME = "C:\Users\$env:USERNAME\AppData\Local\Android\Sdk"   # Máy cũ đang để ở G:\Sdk
-$env:PATH = "$env:ANDROID_HOME\platform-tools;$env:ANDROID_HOME\emulator;$env:PATH"
-adb version
-emulator -list-avds
-```
-
-Tạo tệp `local.properties` ở thư mục gốc `AudioDT\` (trỏ đúng thư mục SDK trên máy mới):
-```properties
-sdk.dir=C\:\\Users\\<TenBan>\\AppData\\Local\\Android\\Sdk
-```
-
-### Bước 2.2 — Khôi phục `debug.keystore` (chỉ chạy nếu không copy file này từ máy cũ)
-
-```powershell
-keytool -genkey -v -keystore .\debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-```
+### Windows (`DTDesktop`)
+- Gồm 7 tab đồng bộ giao diện Berry Rose + Zalo-PC: `Tải về`, `Video`, `Ảnh-PDF`, `QR`, `Trùng`, `Rác`, `Tài liệu` (xóa 1 / xóa nhiều vào Thùng rác Windows, tự đồng bộ khi xóa ngoài Explorer, phân trang 30 dòng).
 
 ---
 
-## 3. Chạy test, Build APK & Chạy trên Emulator / Điện thoại
+## 2. Cấu trúc & Build nhanh
 
-Mở PowerShell tại thư mục `AudioDT\`:
+### Android (`E:\DT`)
+Yêu cầu: **JDK 17**, Android SDK (`platforms;android-34`, `platforms;android-37.0`, `build-tools;34.0.0`, `build-tools;36.0.0`).
 
 ```powershell
-# 1) Chạy toàn bộ Unit Test (hiện có 30/30 NhacCoreUnitTest + Robolectric)
+# Chạy toàn bộ unit test (JUnit + Robolectric)
 .\gradlew.bat testDebugUnitTest
 
-# 2) Build APK Debug (xuất 2 bản tách ABI)
+# Build bản slim khuyến nghị để phát hành (R8 + shrink, ký debug.keystore tương thích cập nhật tại chỗ từ v1.4.2)
+.\gradlew.bat assembleSlim
+
+# Build bản debug để lập trình / chạy máy ảo
 .\gradlew.bat assembleDebug
 ```
 
-**Đầu ra APK Debug:**
-- **Điện thoại Android thật (64-bit):** `app\build\outputs\apk\debug\AudioDT-arm64-v8a-debug.apk`
-- **Máy ảo PC (Emulator):** `app\build\outputs\apk\debug\AudioDT-x86_64-debug.apk`
+Đầu ra APK:
+- Phát hành gọn nhẹ (điện thoại thật 64-bit): `app\build\outputs\apk\slim\DT-arm64-v8a-slim.apk`
+- Phát hành gọn nhẹ (máy ảo `x86_64`): `app\build\outputs\apk\slim\DT-x86_64-slim.apk`
+- Debug: `app\build\outputs\apk\debug\DT-arm64-v8a-debug.apk` / `DT-x86_64-debug.apk`
 
+### Windows (`DTDesktop`)
 ```powershell
-# 3A) Chạy trên máy ảo Emulator (đổi tên AVD đúng theo emulator -list-avds)
-Start-Process emulator -ArgumentList "-avd", "medium_phone", "-no-metrics"
-adb wait-for-device
-adb install -r -g ".\app\build\outputs\apk\debug\AudioDT-x86_64-debug.apk"
-adb shell am start -n "com.audiodt.app/com.example.MainActivity"
-
-# 3B) Hoặc cài trực tiếp lên điện thoại thật (bật USB Debugging trước)
-adb devices
-adb install -r -g ".\app\build\outputs\apk\debug\AudioDT-arm64-v8a-debug.apk"
-adb shell am start -n "com.audiodt.app/com.example.MainActivity"
-```
-
-**Build bản Release (ký bằng `my-upload-key.jks`):**
-```powershell
-$env:KEYSTORE_PATH = "$PWD\my-upload-key.jks"
-$env:STORE_PASSWORD = "<mat-khau-keystore>"
-$env:KEY_PASSWORD = "<mat-khau-key>"
-.\gradlew.bat assembleRelease
-# Đầu ra: app\build\outputs\apk\release\AudioDT-arm64-v8a-release.apk
+cd E:\Python\DTDesktop
+.\.venv\Scripts\python.exe -m unittest test_core.py -v
+cmd /c "build_dt_exe.bat"
 ```
 
 ---
 
-## 4. Bản thiết kế chốt **`DT Studio` Android** (dùng để tiếp tục dựng trên máy mới)
+## 3. Giấy phép dự án (GPL-3.0)
 
-### 4.1. Nguyên tắc giao diện (`ui-ux-pro-max` + `DaiThangUX` + `ponytail`)
-- **100% Jetpack Compose Material 3 native** trên nền `G:\AudioDT` (đổi tên thư mục sau).
-- **Nhận diện:** Tên hiển thị **`DT Studio`**, logo 3D mới chữ **`DT`** tông xanh Cobalt `#2563eb`.
-- **Bảng màu 60–30–10:** Mặc định **Dark mode** (`#0d1117` nền, `#161b22` thẻ, viền hairline `rgba(255,255,255,0.08)`), nút đổi Sáng/Tối 1 chạm, duy nhất 1 màu nhấn `#2563eb`, `tabular-nums`, icon vector đồng nhất (không emoji làm icon), **không lưu lịch sử**.
-- **Thanh điều hướng Icon-Only + Nhãn chữ hiện nổi rồi tự biến mất (Floating Tooltip), tối ưu cả Điện thoại lẫn Tablet/Màn hình lớn:**
-  - **Không hiện chữ cố định** trên thanh điều hướng — kích thước icon luôn cố định (không xô lệch), tab đang mở chỉ **sáng nổi bật** để nhận biết vị trí.
-  - **Nhãn chữ hiện nổi lơ lửng (floating pill `Popup`/`TooltipBox`) rồi tự ẩn:** khi **hover chuột** (tablet/PC/Emulator) thì hiện nổi ngay cạnh icon và ẩn khi rê ra; trên **điện thoại cảm ứng** khi chạm chuyển tab hoặc nhấn giữ thì hiện nổi thoáng ~1,2 giây rồi tự biến mất mượt.
-  - **Responsive:** `< 600dp` (điện thoại) dùng thanh đáy `NavigationBar` + bố cục 1 cột tối ưu 1 tay (`≥ 48dp`); `≥ 600dp` (tablet/ngang/PC) dùng Top Bar ngang + bố cục 2 cột Master–Detail + phím tắt `Ctrl+K` tìm nhanh công cụ.
-  - Mặc định 3 icon ghim (**Tải nhạc**, **Nén video**, **QR**) + **`Xem thêm`**; tự ghim thêm tối đa 2 công cụ yêu thích từ `Xem thêm` (nhớ tab cuối, lần đầu vào thẳng **Tải nhạc**).
-  - Chuyển tab không hủy tác vụ đang chạy (`ForegroundService` chạy nền + chấm Cobalt & `%` trên icon tab).
+Dự án **DT Studio** được phát hành theo giấy phép **GNU General Public License v3.0 (`GPL-3.0`)**. Xem toàn văn chính thức tại tệp [LICENSE](./LICENSE).
 
-### 4.2. Danh sách 10 công cụ (9 màn hình, 3 nhóm trong `Xem thêm`) & tái sử dụng lõi sẵn có
-1. **Nhóm Tải về:**
-   - `Tải nhạc & Video` — dùng ngay `NhacScreen` + `YoutubeDlEngine` + `SunoHandler` + `WebMediaHandler` có sẵn.
-   - `Tải tệp Drive` — tái dùng `GoogleDriveHandler.kt` có sẵn, mở rộng lọc `Tất cả / Ảnh / Video / Tài liệu` + tick chọn.
-2. **Nhóm Video & Âm thanh** *(tái dùng chung binary FFmpeg nhúng sẵn trong `youtubedl-android-ffmpeg` qua `FfmpegRunner.kt` → **+0 MB APK**)*:
-   - `Nén video` — port cố vấn chống vỡ hình `analyze_compression` từ `G:\Python\NenVideo\videodt.py` (cảnh báo đỏ + nút `Áp dụng`, chọn mức nhanh/MB, cắt đoạn, tắt tiếng, tổng kết tiết kiệm + xem nhanh).
-   - `Tách MP3 từ video` (`128 / 192 / 320 kbps`).
-   - `Cắt & Ghép video` (`-c copy` siêu tốc không giảm nét).
-   - `Tạo ảnh động GIF` (`palettegen` / `paletteuse`).
-3. **Nhóm Ảnh, QR & PDF:**
-   - `Tạo & Quét QR` (2 tab con: Tạo PNG `1024×1024` kèm logo giữa & Quét từ ảnh/CameraX bằng `com.google.zxing:core` ~500 KB).
-   - `Nén & Đổi đuôi ảnh` (`JPG/PNG/WEBP` bằng `Bitmap.compress` sẵn có, **+0 MB APK**).
-   - `Ảnh → PDF` (`android.graphics.pdf.PdfDocument` sẵn có, **+0 MB APK**).
-   - `Gộp & Tách PDF` (`com.tom-roush:pdfbox-android`).
-4. **Cuối `Xem thêm`:** 1 thẻ gọn `Xóa nền ảnh AI` gắn nhãn `Sắp có`.
-
-### 4.3. Lộ trình 2 Chặng
-- **Chặng 1:** Nâng cấp `G:\AudioDT` thành khung **`DT Studio`** (logo 3D mới, `StudioShell` responsive phone/tablet + thanh điều hướng icon-only sáng nổi + nhãn chữ hiện nổi lơ lửng khi hover/chạm rồi tự biến mất, Tìm nhanh, `Xem thêm` có nút Ghim, 3 công cụ lõi: `Tải nhạc` sẵn có + `Nén video` dùng `FfmpegRunner` + `Tạo & Quét QR`). Build & cài lên Emulator `medium_phone`, chụp ảnh dọc/ngang Dark/Light để duyệt giao diện.
-- **Chặng 2:** Thêm nốt 6 công cụ mới (`Tải tệp Drive`, `Tách MP3`, `Cắt & Ghép video`, `Tạo GIF`, `Nén & Đổi đuôi ảnh`, `Ảnh → PDF`, `Gộp & Tách PDF`), chạy full `testDebugUnitTest assembleDebug` và kiểm chứng thực tế trên Emulator.
-
-### 4.4. Prompt chuyển giao nhanh sang máy mới
-Khi mở thư mục `AudioDT\` trên máy mới, dán nguyên câu sau cho AI:
-
-> Đọc `README.md` (mục 4) và triển khai **Chặng 1 của `DT Studio` Android** ngay trên dự án `AudioDT` này (Kotlin + Jetpack Compose Material 3, giữ nguyên tên thư mục đổi sau). Thanh điều hướng chỉ hiện icon sáng nổi khi chọn (không hiện chữ cố định, không xô lệch), nhãn chữ dạng hiện nổi lơ lửng (floating tooltip) khi hover hoặc chạm/nhấn giữ rồi tự biến mất mượt, tối ưu cả điện thoại (<600dp) lẫn màn hình lớn (>=600dp), tái dùng `YoutubeDlEngine`/FFmpeg sẵn có cho `Nén video` (có cố vấn chống vỡ hình) + thêm `Tạo & Quét QR` (`ZXing`) + trang `Xem thêm` 3 nhóm có nút Ghim. Xong Chặng 1 chạy `testDebugUnitTest assembleDebug`, cài lên Emulator và chụp ảnh Dark/Light cho tôi duyệt trước khi sang Chặng 2.
+### Quyền và nghĩa vụ chính theo GPL-3.0
+- Bạn **được phép** xem, sao chép, sửa đổi và phân phối lại mã nguồn hoặc bản build.
+- Nếu bạn phân phối lại bản đã sửa đổi hoặc tích hợp mã nguồn của dự án vào phần mềm khác, bạn **bắt buộc** phải:
+  1. Giữ nguyên thông báo bản quyền gốc và toàn văn tệp `LICENSE`.
+  2. Ghi rõ các thay đổi đã thực hiện.
+  3. Cung cấp toàn bộ mã nguồn tương ứng dưới cùng giấy phép **GPL-3.0**.
+- Phần mềm được cung cấp nguyên trạng (**AS IS**), không đi kèm bất kỳ bảo hành nào.
 
 ---
 
-## 5. Tệp nên copy khi chuyển máy & Lỗi thường gặp
+## 4. Thư viện mã nguồn mở đang sử dụng (tương thích GPL-3.0)
 
-- **Nên copy:** `app\src\`, `app\build.gradle.kts`, `build.gradle.kts`, `settings.gradle.kts`, `gradle.properties`, `gradle\`, `gradlew`, `gradlew.bat`, `debug.keystore`, `my-upload-key.jks` *(giữ kín mật khẩu)*, `README.md`. *(Nên copy kèm `G:\Python\NenVideo\videodt.py` nếu muốn đối chiếu thuật toán cố vấn nén video khi port sang Kotlin.)*
-- **Bỏ qua cho nhẹ copy:** `.gradle\`, `build\`, `app\build\`, `.kotlin\`, các file `.apk` cũ.
-- *Lưu ý:* `Chay_MayAo_AudioDT.bat` đang ghi cứng `G:\Sdk` và tên APK release cũ — chỉnh lại đường dẫn SDK và đổi tên thành `AudioDT-x86_64-debug.apk` trước khi chạy trên máy mới.
+| Thư viện | Mục đích | Giấy phép |
+| :--- | :--- | :--- |
+| `youtubedl-android` (`library`, `ffmpeg`) | Tải media và xử lý video/audio trên Android | **GPL-3.0** |
+| `yt-dlp` | Trình trích xuất liên kết media | **Unlicense** |
+| `FFmpeg` (bản build đi kèm / tải ngoài trên Windows) | Nén, cắt, gộp video và chuyển đổi âm thanh | **GPL / LGPL** |
+| `AndroidX` / `Jetpack Compose` / `CameraX` / `DataStore` | Giao diện, lưu cấu hình, quét camera | **Apache-2.0** |
+| `OkHttp` / `Coil` / `ZXing` / `PdfBox-Android` | HTTP, hiển thị ảnh, QR, xử lý PDF | **Apache-2.0** |
+| `SheetJS` Community (`xlsx.mini.min.js` `0.20.3`) | Xem tệp `XLSX / XLS / CSV / ODS` offline | **Apache-2.0** |
+| `JSZip` (`3.10.1`) | Giải nén OOXML (`DOCX`, `PPTX`) trong WebView | **MIT** |
+| `docx-preview` (`0.3.3`) | Hiển thị tệp `DOCX` offline trong WebView | **MIT** |
+| `pptx-viewer.js` | Bộ dựng slide `PPTX` thuần DOM của DT Studio | **GPL-3.0** |
 
-| Lỗi thường gặp | Cách xử lý |
+Chi tiết bản quyền các thư viện JS offline nằm tại [app/src/main/assets/office/THIRD_PARTY_NOTICES.txt](./app/src/main/assets/office/THIRD_PARTY_NOTICES.txt).
+
+---
+
+## 5. Các giấy phép và hành vi KHÔNG được phép sử dụng
+
+### A. Giấy phép KHÔNG được phép tích hợp vào DT Studio
+Khi đóng góp code hoặc thêm thư viện mới vào dự án này, **NGHIÊM CẤM** sử dụng các giấy phép/nguồn sau:
+
+| Loại giấy phép | Lý do không được dùng |
 | :--- | :--- |
-| `Android SDK 36 requires Java 21` khi chạy test | Giữ `sdk=34` trong `app\src\test\resources\robolectric.properties` khi máy cài JDK 17, hoặc cài JDK 21. |
-| `SDK location not found` | Tạo `local.properties` hoặc đặt biến `ANDROID_HOME` trỏ đúng thư mục SDK máy mới. |
-| `INSTALL_FAILED_NO_MATCHING_ABIS` | Điện thoại thật cài `AudioDT-arm64-v8a-debug.apk`; máy ảo PC cài `AudioDT-x86_64-debug.apk`. |
+| **GPL-2.0-only** (không có mệnh đề `or later`) | Không tương thích pháp lý với **GPL-3.0**. |
+| **AGPL-3.0** | Không phù hợp nếu không chấp nhận nghĩa vụ mở toàn bộ mã nguồn phía máy chủ liên quan. |
+| **SSPL / BSL / Commons Clause / Elastic License** | Không phải phần mềm tự do/mã nguồn mở thuần túy (giới hạn mục đích sử dụng thương mại/dịch vụ). |
+| **CC-BY-NC / CC-BY-ND** | Hạn chế thương mại (`NC`) hoặc cấm tạo bản phái sinh (`ND`), xung đột với **GPL-3.0**. |
+| **Độc quyền / đóng mã nguồn (`Proprietary`, `All Rights Reserved`)** | Không được phép sao chép, phân phối lại hay trộn vào bản build GPL-3.0. |
+| **Mã nguồn không có tệp `LICENSE` rõ ràng** | Mặc định thuộc bản quyền đầy đủ của tác giả gốc; không được tự ý đưa vào dự án. |
+| **SDK quảng cáo / tracking / thu thập dữ liệu trái phép** | Đi ngược định hướng offline-first và không lưu lịch sử người dùng của DT Studio. |
+
+### B. Hành vi KHÔNG được phép khi sử dụng / phân phối lại
+- Gỡ bỏ thông báo bản quyền, tệp `LICENSE` hoặc `THIRD_PARTY_NOTICES.txt`.
+- Đóng gói lại dự án thành phần mềm đóng mã nguồn mà không công khai mã nguồn theo **GPL-3.0**.
+- Đưa mật khẩu keystore (`*.jks`), khóa ký cá nhân, API key hoặc dữ liệu người dùng vào Git.
+- Sử dụng ứng dụng để tải hoặc tái phân phối trái phép nội dung có bản quyền.
+
+---
+
+## 6. Quyền riêng tư & Lưu ý
+- Ứng dụng **không lưu lịch sử** liên kết tải về hay tệp đã xem.
+- Trình xem Office trong app hoạt động **100% offline** (không gửi tài liệu ra bất kỳ máy chủ nào).
+- Nếu phát hiện lỗi hoặc muốn kiểm tra giấy phép trước khi thêm thư viện mới, vui lòng mở Issue trên repository này.

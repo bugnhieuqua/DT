@@ -191,7 +191,6 @@ class NhacViewModel(application: Application) : AndroidViewModel(application) {
         val suggestion = _formState.value.clipboardSuggestion ?: return
         _formState.update { it.copy(clipboardSuggestion = null) }
         onInputChanged(suggestion.url)
-        onCheckPreview()
     }
 
     fun onDismissClipboardSuggestion() {
@@ -216,9 +215,6 @@ class NhacViewModel(application: Application) : AndroidViewModel(application) {
         val urls = UrlParser.extractUrls(sharedText)
         val value = if (urls.isNotEmpty()) urls.joinToString("\n") else sharedText.trim()
         onInputChanged(value)
-        if (urls.size == 1) {
-            onCheckPreview()
-        }
     }
 
     fun onClearInput() {

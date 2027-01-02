@@ -86,11 +86,14 @@ class TikTokFallback(
         tiktokUrl: String,
         format: MediaFormat,
         tempDir: File,
+        prefetched: TikWmMedia? = null,
         onCallCreated: (Call) -> Unit,
         onProgress: (percent: Float, speedText: String, status: String) -> Unit
     ): DirectDownloadResult {
-        onProgress(0f, "", "Đang chuyển sang nguồn TikWM không logo...")
-        val media = fetchMediaInfo(tiktokUrl, onCallCreated)
+        val media = prefetched ?: run {
+            onProgress(0f, "", "Đang chuyển sang nguồn TikWM không logo...")
+            fetchMediaInfo(tiktokUrl, onCallCreated)
+        }
 
         val downloadUrl = when (format) {
             MediaFormat.MP4 -> media.videoNoWatermarkUrl

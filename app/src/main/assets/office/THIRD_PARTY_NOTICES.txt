@@ -1,0 +1,20 @@
+DT Studio - Third-Party Notices (Offline Office Viewer)
+=======================================================
+
+1. JSZip v3.10.1
+   License: MIT (dual-licensed MIT / GPLv3; used strictly under MIT)
+   Source: https://github.com/Stuk/jszip
+   Full license text: jszip.LICENSE.txt
+
+2. docx-preview v0.3.3
+   License: MIT
+   Source: https://github.com/VolodymyrBaydalka/docxjs
+   Full license text: docx-preview.LICENSE.txt
+
+3. SheetJS Community Edition (xlsx.mini.min.js) v0.20.3
+   License: Apache-2.0
+   Source: https://git.sheetjs.com/sheetjs/sheetjs
+   Full license text: xlsx.LICENSE.txt
+
+4. DT Studio PPTX OOXML Renderer (pptx-viewer.js)
+   Built on JSZip + browser DOMParser; first-party DT Studio code.

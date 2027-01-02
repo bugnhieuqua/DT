@@ -689,80 +689,78 @@ class DownloadForegroundService : Service() {
                 finalFile to result.title
             }
             platform == PlatformType.TIKTOK -> {
-                val saveTikTokImagesIfPresent: () -> Boolean = {
-                    val info = runCatching { tikTokFallback.fetchMediaInfo(url) { activeHttpCall.set(it) } }
-                        .also { activeHttpCall.set(null) }
-                        .getOrNull()
-                    if (config.format == MediaFormat.MP4 && info != null && info.imageUrls.isNotEmpty()) {
-                        val setRes = tikTokFallback.downloadImageSet(
-                            media = info,
-                            tempDir = itemTempDir,
-                            onCallCreated = { activeHttpCall.set(it) },
-                            onProgress = { pct, speed, status -> onProgress(pct, speed, "", status) }
-                        )
-                        activeHttpCall.set(null)
-                        var totalBytes = 0L
-                        var lastSaved: com.example.core.SaveResult? = null
-                        setRes.files.forEachIndexed { idx, imgFile ->
-                            if (isCancelledFlag.get()) throw CancellationException()
-                            val ext = imgFile.extension.ifBlank { "jpg" }
-                            val mime = if (ext == "png") "image/png" else if (ext == "webp") "image/webp" else "image/jpeg"
-                            totalBytes += imgFile.length()
-                            lastSaved = mediaStoreSaver.saveStudioImage(
-                                imgFile,
-                                "${setRes.title}_${idx + 1}",
-                                ext,
-                                mime
-                            )
-                        }
-                        val queueId = DownloadSessionHolder.state.value.items.firstOrNull { it.url == url }?.id
-                        if (queueId != null && lastSaved != null) {
-                            DownloadSessionHolder.updateItem(queueId) {
-                                it.copy(
-                                    title = setRes.title,
-                                    status = QueueItemStatus.DONE,
-                                    progressPercent = 100f,
-                                    outputUri = lastSaved.uri,
-                                    savedDisplayName = "${setRes.files.size} ảnh - ${setRes.title}",
-                                    savedFolderLabel = "Pictures/DT Studio",
-                                    fileSizeBytes = totalBytes,
-                                    note = "${setRes.files.size} ảnh không logo (${com.example.core.VideoAdvisor.formatSize(totalBytes.toDouble())})"
-                                )
-                            }
-                        }
-                        true
-                    } else {
-                        false
-                    }
-                }
-                if (UrlParser.isTikTokPhotoUrl(url) && config.format == MediaFormat.MP4 && saveTikTokImagesIfPresent()) {
-                    return null
-                }
-                try {
-                    youtubeDlEngine.download(
-                        url = url,
-                        config = config,
-                        outputDir = itemTempDir,
-                        isCancelled = { isCancelledFlag.get() },
-                        onProgress = onProgress
-                    )
-                } catch (ytErr: Exception) {
-                    if (isCancelledFlag.get()) throw ytErr
-                    itemTempDir.listFiles()?.forEach { it.deleteRecursively() }
-                    if (config.format == MediaFormat.MP4 && saveTikTokImagesIfPresent()) {
-                        return null
-                    }
-                    val result = tikTokFallback.downloadNoWatermark(
-                        tiktokUrl = url,
-                        format = config.format,
+                val prefetched = runCatching { tikTokFallback.fetchMediaInfo(url) { activeHttpCall.set(it) } }
+                    .also { activeHttpCall.set(null) }
+                    .getOrNull()
+
+                if (config.format == MediaFormat.MP4 && prefetched != null && prefetched.imageUrls.isNotEmpty()) {
+                    val setRes = tikTokFallback.downloadImageSet(
+                        media = prefetched,
                         tempDir = itemTempDir,
-                        onCallCreated = { call -> activeHttpCall.set(call) },
+                        onCallCreated = { activeHttpCall.set(it) },
                         onProgress = { pct, speed, status -> onProgress(pct, speed, "", status) }
                     )
                     activeHttpCall.set(null)
-                    val finalFile = postProcessDirectResult(result, config, itemTempDir, onProgress)
-                    finalFile to result.title
+                    var totalBytes = 0L
+                    var lastSaved: com.example.core.SaveResult? = null
+                    setRes.files.forEachIndexed { idx, imgFile ->
+                        if (isCancelledFlag.get()) throw CancellationException()
+                        val ext = imgFile.extension.ifBlank { "jpg" }
+                        val mime = if (ext == "png") "image/png" else if (ext == "webp") "image/webp" else "image/jpeg"
+                        totalBytes += imgFile.length()
+                        lastSaved = mediaStoreSaver.saveStudioImage(
+                            imgFile,
+                            "${setRes.title}_${idx + 1}",
+                            ext,
+                            mime
+                        )
+                    }
+                    val queueId = DownloadSessionHolder.state.value.items.firstOrNull { it.url == url }?.id
+                    if (queueId != null && lastSaved != null) {
+                        DownloadSessionHolder.updateItem(queueId) {
+                            it.copy(
+                                title = setRes.title,
+                                status = QueueItemStatus.DONE,
+                                progressPercent = 100f,
+                                outputUri = lastSaved.uri,
+                                savedDisplayName = "${setRes.files.size} ảnh - ${setRes.title}",
+                                savedFolderLabel = "Pictures/DT Studio",
+                                fileSizeBytes = totalBytes,
+                                note = "${setRes.files.size} ảnh không logo (${com.example.core.VideoAdvisor.formatSize(totalBytes.toDouble())})"
+                            )
+                        }
+                    }
+                    return null
                 }
+
+                // Fast direct HTTP download via TikWM (~2-4s, skips Python yt-dlp cold start)
+                if (prefetched != null) {
+                    val fastResult = runCatching {
+                        val res = tikTokFallback.downloadNoWatermark(
+                            tiktokUrl = url,
+                            format = config.format,
+                            tempDir = itemTempDir,
+                            prefetched = prefetched,
+                            onCallCreated = { call -> activeHttpCall.set(call) },
+                            onProgress = { pct, speed, status -> onProgress(pct, speed, "", status) }
+                        )
+                        activeHttpCall.set(null)
+                        val finalFile = postProcessDirectResult(res, config, itemTempDir, onProgress)
+                        finalFile to res.title
+                    }
+                    if (fastResult.isSuccess) return fastResult.getOrThrow()
+                    if (isCancelledFlag.get()) throw fastResult.exceptionOrNull() ?: CancellationException()
+                    activeHttpCall.set(null)
+                    itemTempDir.listFiles()?.forEach { it.deleteRecursively() }
+                }
+
+                youtubeDlEngine.download(
+                    url = url,
+                    config = config,
+                    outputDir = itemTempDir,
+                    isCancelled = { isCancelledFlag.get() },
+                    onProgress = onProgress
+                )
             }
             else -> {
                 try {
@@ -804,72 +802,25 @@ class DownloadForegroundService : Service() {
         val inputFile = result.file
         val needsMp3Conversion = config.format == MediaFormat.MP3 &&
             (!inputFile.extension.equals("mp3", ignoreCase = true) || config.trimRange != null)
-        val coverUrl = result.coverUrl ?: config.knownThumbnailUrl
-        var coverFile: File? = null
-
-        if (config.format == MediaFormat.MP3 && !coverUrl.isNullOrBlank()) {
-            try {
-                onProgress(92f, "", "", "Đang tải ảnh bìa cho MP3…")
-                val target = File(itemTempDir, "cover_${System.currentTimeMillis()}.jpg")
-                coverFile = DirectDownloader.downloadToFile(
-                    client = httpClient,
-                    url = coverUrl,
-                    targetFile = target,
-                    onCallCreated = { call -> activeHttpCall.set(call) },
-                    onProgress = { _, _ -> }
-                )
-                activeHttpCall.set(null)
-            } catch (_: Exception) {
-                activeHttpCall.set(null)
-                coverFile = null
-            }
-        }
-
-        val wantsMetadata = config.format == MediaFormat.MP3 &&
-            (result.title.isNotBlank() || !result.artist.isNullOrBlank() || coverFile != null)
-        if (!needsMp3Conversion && config.trimRange == null && !wantsMetadata) {
+        if (!needsMp3Conversion && config.trimRange == null) {
             return inputFile
         }
 
-        onProgress(96f, "", "", if (config.format == MediaFormat.MP3) "Đang cắt đoạn / nhúng ảnh bìa & ID3…" else "Đang cắt đoạn bằng FFmpeg…")
-        return try {
-            val processed = youtubeDlEngine.trimOrAdjustDirectDownload(
-                inputFile = inputFile,
-                format = config.format,
-                audioBitrate = config.audioBitrate,
-                trimRange = config.trimRange,
-                outputDir = itemTempDir,
-                needsMp3Conversion = needsMp3Conversion,
-                title = result.title,
-                artist = result.artist ?: config.knownUploader,
-                coverImageFile = coverFile
-            )
-            if (processed != inputFile) {
-                inputFile.delete()
-            }
-            processed
-        } catch (e: Exception) {
-            // If only optional cover embedding failed, retry without cover image so MP3 is preserved
-            if (coverFile != null && !isCancelledFlag.get()) {
-                val retry = youtubeDlEngine.trimOrAdjustDirectDownload(
-                    inputFile = inputFile,
-                    format = config.format,
-                    audioBitrate = config.audioBitrate,
-                    trimRange = config.trimRange,
-                    outputDir = itemTempDir,
-                    needsMp3Conversion = needsMp3Conversion,
-                    title = result.title,
-                    artist = result.artist ?: config.knownUploader,
-                    coverImageFile = null
-                )
-                if (retry != inputFile) inputFile.delete()
-                retry
-            } else {
-                throw e
-            }
-        } finally {
-            coverFile?.delete()
+        onProgress(96f, "", "", if (config.format == MediaFormat.MP3) "Đang xử lý MP3 bằng FFmpeg…" else "Đang cắt đoạn bằng FFmpeg…")
+        val processed = youtubeDlEngine.trimOrAdjustDirectDownload(
+            inputFile = inputFile,
+            format = config.format,
+            audioBitrate = config.audioBitrate,
+            trimRange = config.trimRange,
+            outputDir = itemTempDir,
+            needsMp3Conversion = needsMp3Conversion,
+            title = result.title,
+            artist = result.artist ?: config.knownUploader
+        )
+        if (processed != inputFile) {
+            inputFile.delete()
         }
+        return processed
     }
 
     private fun cancelCurrentDownload(message: String = "Đã hủy tải và dọn sạch tệp tạm") {

@@ -25,9 +25,9 @@ class YouTubeFastApi(
     client: OkHttpClient = DirectDownloader.createHttpClient()
 ) {
     private val client: OkHttpClient = client.newBuilder()
-        .connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .writeTimeout(15, TimeUnit.SECONDS)
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
+        .writeTimeout(10, TimeUnit.SECONDS)
         .build()
 
     private val activeCall = AtomicReference<Call?>(null)

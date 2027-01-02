@@ -407,6 +407,7 @@ open class MainActivity : ComponentActivity() {
                         )
                         ToolRegistry.TAB_DOCUMENTS -> DocumentsScreen(
                             viewModel = documentsViewModel,
+                            isDarkTheme = effectiveDarkTheme,
                             onOpenUri = ::openUri,
                             onShareUri = ::shareUri,
                             onCopyText = ::copyTextToClipboard,

@@ -1,14 +1,12 @@
 package com.example.core
 
 import android.content.Context
-import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.util.UUID
-import java.util.concurrent.atomic.AtomicReference
 
 class YoutubeDlEngine(private val context: Context) {
 
@@ -49,10 +47,12 @@ class YoutubeDlEngine(private val context: Context) {
         }
 
         val request = YoutubeDLRequest(url).apply {
+            addOption("--skip-download")
             addOption("--no-warnings")
             addOption("--no-playlist")
             addOption("--no-check-formats")
-            addOption("--socket-timeout", "15")
+            addOption("--socket-timeout", "10")
+            addOption("--extractor-retries", "1")
             if (!cookieFilePath.isNullOrBlank() && File(cookieFilePath).exists()) {
                 addOption("--cookies", cookieFilePath)
             }
@@ -72,25 +72,8 @@ class YoutubeDlEngine(private val context: Context) {
     }
 
     /**
-     * Reads playlist or YouTube Mix/Radio entries without downloading.
-     * For Mix/Radio links (`watch?v=...&list=RD...`), MUST keep the original watch URL with `--yes-playlist`
-     * because YouTube rejects `/playlist?list=RD...`.
-     */
-    fun fetchPlaylistEntries(playlistUrl: String, cookieFilePath: String?): PlaylistFetchResult {
-        return fetchPlaylistEntriesProgressively(
-            playlistUrl = playlistUrl,
-            cookieFilePath = cookieFilePath,
-            isCancelled = { false },
-            onUpdate = { }
-        )
-    }
-
-    /**
-     * Like [fetchPlaylistEntries] but reports partial results through [onUpdate] as soon as
-     * each page is available (used to show the picker after the first page and stream the rest).
-     *
-     * YouTube URLs use the native InnerTube fast path; any failure before the first page silently
-     * falls back to yt-dlp. Non-YouTube URLs go straight to yt-dlp.
+     * Reads playlist or YouTube Mix/Radio entries progressively, reporting partial results through
+     * [onUpdate] as soon as each page arrives. YouTube uses InnerTube fast path; others use yt-dlp.
      */
     fun fetchPlaylistEntriesProgressively(
         playlistUrl: String,
@@ -226,7 +209,6 @@ class YoutubeDlEngine(private val context: Context) {
         config: DownloadRequestConfig,
         outputDir: File,
         useSectionDownload: Boolean,
-        embedThumbnail: Boolean = true,
         skipAudioConvert: Boolean = false,
         onProgress: (percent: Float, speedText: String, etaText: String, statusDetail: String) -> Unit
     ): Pair<File, String> {
@@ -234,12 +216,16 @@ class YoutubeDlEngine(private val context: Context) {
         val request = YoutubeDLRequest(url).apply {
             addOption("--no-mtime")
             addOption("--no-playlist")
+            addOption("--no-write-thumbnail")
+            addOption("--no-embed-thumbnail")
             addOption("--newline")
-            addOption("--concurrent-fragments", "4")
+            addOption("--concurrent-fragments", "8")
+            addOption("--buffer-size", "16K")
             addOption("--http-chunk-size", "10M")
-            addOption("--socket-timeout", "20")
-            addOption("--retries", "3")
-            addOption("--fragment-retries", "3")
+            addOption("--socket-timeout", "15")
+            addOption("--retries", "2")
+            addOption("--fragment-retries", "2")
+            addOption("--extractor-retries", "1")
             addOption("--restrict-filenames")
             addOption("--windows-filenames")
             addOption("-o", File(outputDir, "%(title).90s.%(ext)s").absolutePath)
@@ -264,11 +250,6 @@ class YoutubeDlEngine(private val context: Context) {
                         addOption("-x")
                         addOption("--audio-format", "mp3")
                         addOption("--audio-quality", "${config.audioBitrate.kbps}K")
-                        addOption("--embed-metadata")
-                        if (embedThumbnail) {
-                            addOption("--embed-thumbnail")
-                            addOption("--convert-thumbnails", "jpg")
-                        }
                     }
                 }
                 MediaFormat.MP4 -> {
@@ -292,8 +273,6 @@ class YoutubeDlEngine(private val context: Context) {
                     UrlParser.parseEta(line)
                 }
                 val detail = when {
-                    line.contains("[EmbedThumbnail]", ignoreCase = true) -> "Đang nhúng ảnh bìa & thẻ ID3…"
-                    line.contains("[Metadata]", ignoreCase = true) -> "Đang ghi thẻ ID3…"
                     line.contains("[ExtractAudio]", ignoreCase = true) -> "Đang chuyển sang MP3…"
                     line.contains("[Merger]", ignoreCase = true) -> "Đang ghép hình & âm thanh…"
                     line.contains("[ffmpeg]", ignoreCase = true) -> "Đang xử lý FFmpeg…"
@@ -301,29 +280,6 @@ class YoutubeDlEngine(private val context: Context) {
                 }
                 onProgress(safePct, speed, eta, detail)
             }
-        } catch (e: Exception) {
-            if (activeYtDlpProcessId == processId) activeYtDlpProcessId = null
-            if (config.format == MediaFormat.MP3 && embedThumbnail && !skipAudioConvert) {
-                // Retry safely without thumbnail embedding if remote cover fails
-                val existing = findOutputFile(outputDir, "mp3")
-                if (existing != null) {
-                    return existing to UrlParser.sanitizeFileName(
-                        config.knownTitle?.takeIf { it.isNotBlank() } ?: existing.nameWithoutExtension
-                    )
-                }
-                onProgress(0f, "", "", "Bỏ qua ảnh bìa lỗi, đang tải MP3 kèm thẻ ID3…")
-                cleanDirectoryContents(outputDir)
-                return executeYtDlpDownload(
-                    url = url,
-                    platform = platform,
-                    config = config,
-                    outputDir = outputDir,
-                    useSectionDownload = useSectionDownload,
-                    embedThumbnail = false,
-                    onProgress = onProgress
-                )
-            }
-            throw e
         } finally {
             if (activeYtDlpProcessId == processId) activeYtDlpProcessId = null
         }
@@ -343,12 +299,10 @@ class YoutubeDlEngine(private val context: Context) {
         outputDir: File,
         needsMp3Conversion: Boolean,
         title: String? = null,
-        artist: String? = null,
-        coverImageFile: File? = null
+        artist: String? = null
     ): File {
-        val wantsMetadata = format == MediaFormat.MP3 &&
-            (!title.isNullOrBlank() || !artist.isNullOrBlank() || (coverImageFile != null && coverImageFile.exists()))
-        if (trimRange == null && !needsMp3Conversion && !wantsMetadata) return inputFile
+        // Never embed cover art or re-encode an already-ready MP3 when no trim is requested
+        if (trimRange == null && !needsMp3Conversion) return inputFile
         val outFile = File(outputDir, "post_${System.currentTimeMillis()}.${format.extension}")
         val args = when (format) {
             MediaFormat.MP3 -> UrlParser.buildFfmpegMp3Args(
@@ -356,7 +310,7 @@ class YoutubeDlEngine(private val context: Context) {
                 outputPath = outFile.absolutePath,
                 audioBitrateKbps = audioBitrate.kbps,
                 trimRange = trimRange,
-                coverImagePath = coverImageFile?.takeIf { it.exists() && it.length() > 0L }?.absolutePath,
+                coverImagePath = null,
                 title = title,
                 artist = artist
             )
@@ -382,23 +336,6 @@ class YoutubeDlEngine(private val context: Context) {
         return outFile
     }
 
-    fun trimLocalFileWithFfmpeg(
-        inputFile: File,
-        trimRange: TrimRange,
-        format: MediaFormat,
-        audioBitrate: AudioBitrate,
-        outputDir: File
-    ): File {
-        return trimOrAdjustDirectDownload(
-            inputFile = inputFile,
-            format = format,
-            audioBitrate = audioBitrate,
-            trimRange = trimRange,
-            outputDir = outputDir,
-            needsMp3Conversion = false
-        )
-    }
-
     fun cancelFastApiCalls() {
         youtubeFastApi.cancelActiveCall()
     }
@@ -414,11 +351,6 @@ class YoutubeDlEngine(private val context: Context) {
             activeYtDlpProcessId = null
         }
         ffmpegRunner.cancel()
-    }
-
-    fun checkReadyOrThrow() {
-        // Ensure FFmpeg singleton is accessible; actual init runs in NhacApplication
-        FFmpeg.getInstance()
     }
 
     private fun probeDurationSec(file: File): Double {

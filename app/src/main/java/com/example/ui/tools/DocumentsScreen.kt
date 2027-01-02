@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
@@ -96,9 +95,7 @@ data class DocumentsUiState(
     val category: DocumentCategory = DocumentCategory.ALL,
     val sort: DocumentSort = DocumentSort.NEWEST,
     val searchQuery: String = "",
-    val docs: List<DeviceDocument> = emptyList(),
-    val previewTitle: String? = null,
-    val previewText: String? = null
+    val docs: List<DeviceDocument> = emptyList()
 )
 
 class DocumentsViewModel(application: Application) : AndroidViewModel(application) {
@@ -109,7 +106,6 @@ class DocumentsViewModel(application: Application) : AndroidViewModel(applicatio
     fun onCategorySelected(cat: DocumentCategory) = _state.update { it.copy(category = cat) }
     fun onSortSelected(sort: DocumentSort) = _state.update { it.copy(sort = sort) }
     fun onSearchChanged(q: String) = _state.update { it.copy(searchQuery = q) }
-    fun closePreview() = _state.update { it.copy(previewTitle = null, previewText = null) }
 
     fun loadDocuments(onMessage: ((String) -> Unit)? = null) {
         _state.update { it.copy(isLoading = true) }
@@ -117,19 +113,6 @@ class DocumentsViewModel(application: Application) : AndroidViewModel(applicatio
             val loaded = withContext(Dispatchers.IO) { DocumentsCore.scanAll(app) }
             _state.update { it.copy(isLoading = false, hasLoaded = true, docs = loaded) }
             onMessage?.invoke("Tìm thấy ${loaded.size} tài liệu")
-        }
-    }
-
-    fun openTextPreview(doc: DeviceDocument, onMessage: (String) -> Unit) {
-        viewModelScope.launch {
-            val text = withContext(Dispatchers.IO) {
-                runCatching { DocumentsCore.readTextPreview(app, doc.uri) }.getOrNull()
-            }
-            if (text == null) {
-                onMessage("Không đọc được nội dung tệp")
-            } else {
-                _state.update { it.copy(previewTitle = doc.name, previewText = text.ifEmpty { "(Tệp trống)" }) }
-            }
         }
     }
 
@@ -155,6 +138,7 @@ class DocumentsViewModel(application: Application) : AndroidViewModel(applicatio
 @Composable
 fun DocumentsScreen(
     viewModel: DocumentsViewModel,
+    isDarkTheme: Boolean,
     onOpenUri: (Uri, String) -> Unit,
     onShareUri: (Uri, String, String) -> Unit,
     onCopyText: (String) -> Unit,
@@ -168,6 +152,7 @@ fun DocumentsScreen(
 
     var pendingDeleteMediaUri by remember { mutableStateOf<Uri?>(null) }
     var pendingDeleteSafDoc by remember { mutableStateOf<DeviceDocument?>(null) }
+    var viewingDoc by remember { mutableStateOf<DeviceDocument?>(null) }
 
     LaunchedEffect(Unit) {
         if (!state.hasLoaded && !state.isLoading) viewModel.loadDocuments()
@@ -200,26 +185,15 @@ fun DocumentsScreen(
     }
     val totalBytes = remember(visibleDocs) { visibleDocs.sumOf { it.sizeBytes } }
 
-    if (state.previewText != null) {
-        AlertDialog(
-            onDismissRequest = viewModel::closePreview,
-            title = { Text(state.previewTitle.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            text = {
-                Box(modifier = Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())) {
-                    SelectionContainer {
-                        Text(state.previewText.orEmpty(), style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    onCopyText(state.previewText.orEmpty())
-                    onShowMessage("Đã sao chép")
-                }) { Text("Sao chép") }
-            },
-            dismissButton = {
-                TextButton(onClick = viewModel::closePreview) { Text("Đóng") }
-            }
+    viewingDoc?.let { target ->
+        OfficeViewerDialog(
+            doc = target,
+            isDarkTheme = isDarkTheme,
+            onClose = { viewingDoc = null },
+            onOpenExternal = { onOpenUri(target.uri, target.mimeType) },
+            onShare = { onShareUri(target.uri, target.mimeType, target.name) },
+            onCopyText = onCopyText,
+            onShowMessage = onShowMessage
         )
     }
 
@@ -358,10 +332,8 @@ fun DocumentsScreen(
                             visibleDocs.forEachIndexed { idx, doc ->
                                 DocumentRow(
                                     doc = doc,
-                                    onOpen = {
-                                        if (doc.category == DocumentCategory.TXT) viewModel.openTextPreview(doc, onShowMessage)
-                                        else onOpenUri(doc.uri, doc.mimeType)
-                                    },
+                                    onOpen = { viewingDoc = doc },
+                                    onOpenExternal = { onOpenUri(doc.uri, doc.mimeType) },
                                     onShare = { onShareUri(doc.uri, doc.mimeType, doc.name) },
                                     onConvertPdfToDocx = { onSendToImagePdf(ImagePdfMode.PDF_TO_DOCX, doc.uri) },
                                     onSplitPdf = { onSendToImagePdf(ImagePdfMode.SPLIT_PDF, doc.uri) },
@@ -395,6 +367,7 @@ fun DocumentsScreen(
 private fun DocumentRow(
     doc: DeviceDocument,
     onOpen: () -> Unit,
+    onOpenExternal: () -> Unit,
     onShare: () -> Unit,
     onConvertPdfToDocx: () -> Unit,
     onSplitPdf: () -> Unit,
@@ -466,7 +439,8 @@ private fun DocumentRow(
                 Icon(Icons.Outlined.MoreVert, contentDescription = "Thao tác", modifier = Modifier.size(18.dp), tint = colorScheme.onSurfaceVariant)
             }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                DropdownMenuItem(text = { Text("Mở") }, onClick = { menuOpen = false; onOpen() })
+                DropdownMenuItem(text = { Text("Xem trong app") }, onClick = { menuOpen = false; onOpen() })
+                DropdownMenuItem(text = { Text("Mở bằng app khác") }, onClick = { menuOpen = false; onOpenExternal() })
                 DropdownMenuItem(text = { Text("Chia sẻ") }, onClick = { menuOpen = false; onShare() })
                 if (doc.category == DocumentCategory.PDF) {
                     DropdownMenuItem(text = { Text("Tách PDF") }, onClick = { menuOpen = false; onSplitPdf() })

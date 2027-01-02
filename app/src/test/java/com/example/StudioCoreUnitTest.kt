@@ -413,4 +413,31 @@ class StudioCoreUnitTest {
         assertNotNull(com.example.service.VideoCompressSessionHolder.consumePendingJob())
         assertNull(com.example.service.VideoCompressSessionHolder.consumePendingJob())
     }
+
+    @Test
+    fun officeViewerCore_classifiesModesAndBlocksTraversalAndExternalHosts() {
+        assertEquals(com.example.core.OfficeViewMode.PDF, com.example.core.OfficeViewerCore.classifyViewMode("report.PDF"))
+        assertEquals(com.example.core.OfficeViewMode.DOCX, com.example.core.OfficeViewerCore.classifyViewMode("cv.docx"))
+        assertEquals(com.example.core.OfficeViewMode.SPREADSHEET, com.example.core.OfficeViewerCore.classifyViewMode("data.xlsx"))
+        assertEquals(com.example.core.OfficeViewMode.SPREADSHEET, com.example.core.OfficeViewerCore.classifyViewMode("legacy.xls"))
+        assertEquals(com.example.core.OfficeViewMode.SPREADSHEET, com.example.core.OfficeViewerCore.classifyViewMode("export.csv"))
+        assertEquals(com.example.core.OfficeViewMode.PPTX, com.example.core.OfficeViewerCore.classifyViewMode("deck.pptx"))
+        assertEquals(com.example.core.OfficeViewMode.TXT, com.example.core.OfficeViewerCore.classifyViewMode("notes.txt"))
+        assertEquals(com.example.core.OfficeViewMode.LEGACY_EXTERNAL, com.example.core.OfficeViewerCore.classifyViewMode("old.doc"))
+        assertEquals(com.example.core.OfficeViewMode.LEGACY_EXTERNAL, com.example.core.OfficeViewerCore.classifyViewMode("old.ppt"))
+
+        assertEquals("office/viewer.html", com.example.core.OfficeViewerCore.resolveSafeAssetPath("office.dt.local", "/assets/viewer.html"))
+        assertEquals("office/xlsx.mini.min.js", com.example.core.OfficeViewerCore.resolveSafeAssetPath("office.dt.local", "/assets/xlsx.mini.min.js"))
+        assertNull(com.example.core.OfficeViewerCore.resolveSafeAssetPath("evil.com", "/assets/viewer.html"))
+        assertNull(com.example.core.OfficeViewerCore.resolveSafeAssetPath("office.dt.local", "/assets/../secret.txt"))
+        assertNull(com.example.core.OfficeViewerCore.resolveSafeAssetPath("office.dt.local", "/assets/unknown.js"))
+        assertNull(com.example.core.OfficeViewerCore.resolveSafeAssetPath("office.dt.local", "/assets/a\\b.js"))
+
+        assertTrue(com.example.core.OfficeViewerCore.isLocalDocRequest("office.dt.local", "/doc"))
+        assertFalse(com.example.core.OfficeViewerCore.isLocalDocRequest("evil.com", "/doc"))
+        assertEquals("application/javascript", com.example.core.OfficeViewerCore.mimeForAsset("office/viewer.js"))
+        assertTrue(com.example.core.OfficeViewerCore.buildViewerUrl(com.example.core.OfficeViewMode.SPREADSHEET, "a.xlsx", true).contains("theme=dark"))
+        assertTrue(com.example.core.OfficeViewerCore.isOversized(30L * 1024L * 1024L))
+        assertFalse(com.example.core.OfficeViewerCore.isOversized(5L * 1024L * 1024L))
+    }
 }

@@ -11,8 +11,8 @@ android {
     applicationId = "com.audiodt.app"
     minSdk = 24
     targetSdk = 37
-    versionCode = 7
-    versionName = "1.4.2"
+    versionCode = 8
+    versionName = "1.4.3"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -63,6 +63,13 @@ android {
       // AI Studio.
       signingConfig = signingConfigs.getByName("debugConfig")
     }
+    create("slim") {
+      // Stable R8-minified APK signed with debugConfig for seamless in-place updates from v1.4.2
+      initWith(getByName("release"))
+      signingConfig = signingConfigs.getByName("debugConfig")
+      matchingFallbacks += listOf("release")
+      isDebuggable = false
+    }
   }
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_11
@@ -75,6 +82,9 @@ android {
   packaging {
     jniLibs {
       useLegacyPackaging = true
+    }
+    resources {
+      excludes += "org/bouncycastle/pqc/**"
     }
   }
   testOptions { unitTests { isIncludeAndroidResources = true } }
