@@ -82,6 +82,7 @@ fun StudioShell(
     onShowMessage: (String) -> Unit,
     onConsumeSnackbar: () -> Unit,
     isFloatingPanel: Boolean = false,
+    miniPlayer: (@Composable () -> Unit)? = null,
     content: @Composable (activeHubId: String) -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -167,13 +168,16 @@ fun StudioShell(
                 )
             },
             bottomBar = {
-                if (!isLargeScreen) {
-                    StudioBottomNavBar(
-                        tabs = navTabs,
-                        activeTabId = resolvedHubId,
-                        onSelectTab = { id -> onSelectTab(id, null) },
-                        applyNavigationBarPadding = !isFloatingPanel
-                    )
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    miniPlayer?.invoke()
+                    if (!isLargeScreen) {
+                        StudioBottomNavBar(
+                            tabs = navTabs,
+                            activeTabId = resolvedHubId,
+                            onSelectTab = { id -> onSelectTab(id, null) },
+                            applyNavigationBarPadding = !isFloatingPanel
+                        )
+                    }
                 }
             }
         ) { innerPadding ->

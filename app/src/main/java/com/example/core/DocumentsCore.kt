@@ -11,6 +11,8 @@ import java.util.Locale
 
 enum class DocumentCategory(val label: String, val badge: String, val extensions: Set<String>) {
     ALL("Tất cả", "ALL", emptySet()),
+    AUDIO("MP3", "MP3", setOf("mp3", "m4a", "wav", "flac", "aac", "ogg")),
+    VIDEO("MP4", "MP4", setOf("mp4", "mkv", "webm", "mov")),
     DOC("DOC", "DOC", setOf("doc", "docx", "rtf", "odt")),
     EXCEL("Excel", "XLS", setOf("xls", "xlsx", "csv", "ods")),
     PPT("PPT", "PPT", setOf("ppt", "pptx", "odp")),
@@ -32,7 +34,9 @@ data class DeviceDocument(
     val mimeType: String,
     val category: DocumentCategory,
     val folderLabel: String,
-    val isFromSafTree: Boolean = false
+    val isFromSafTree: Boolean = false,
+    val durationSec: Long = 0L,
+    val artist: String? = null
 )
 
 /**
@@ -51,6 +55,8 @@ object DocumentsCore {
         val m = mimeType.lowercase(Locale.ROOT)
         return when {
             m == "application/pdf" -> DocumentCategory.PDF
+            m.startsWith("audio/") -> DocumentCategory.AUDIO
+            m.startsWith("video/") -> DocumentCategory.VIDEO
             m.contains("wordprocessingml") || m == "application/msword" || m == "application/rtf" -> DocumentCategory.DOC
             m.contains("spreadsheetml") || m == "application/vnd.ms-excel" || m == "text/csv" -> DocumentCategory.EXCEL
             m.contains("presentationml") || m == "application/vnd.ms-powerpoint" -> DocumentCategory.PPT
@@ -62,6 +68,8 @@ object DocumentsCore {
     fun scanAll(context: Context): List<DeviceDocument> {
         val out = mutableListOf<DeviceDocument>()
         queryMediaStoreDocuments(context, out)
+        queryMediaStoreAudio(context, out)
+        queryMediaStoreVideo(context, out)
         // Automatically reuse persisted SAF folder grants (Download/Documents) across sessions
         context.contentResolver.persistedUriPermissions
             .filter { it.isReadPermission }
@@ -71,6 +79,130 @@ object DocumentsCore {
         return out
             .distinctBy { "${it.name}|${it.sizeBytes}|${it.folderLabel}" }
             .sortedByDescending { it.lastModifiedSec }
+    }
+
+    private fun queryMediaStoreAudio(context: Context, out: MutableList<DeviceDocument>) {
+        val col = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+        } else {
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        }
+        val projection = buildList {
+            add(MediaStore.Audio.Media._ID)
+            add(MediaStore.Audio.Media.DISPLAY_NAME)
+            add(MediaStore.Audio.Media.SIZE)
+            add(MediaStore.Audio.Media.DATE_MODIFIED)
+            add(MediaStore.Audio.Media.MIME_TYPE)
+            add(MediaStore.Audio.Media.DURATION)
+            add(MediaStore.Audio.Media.ARTIST)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                add(MediaStore.Audio.Media.RELATIVE_PATH)
+            }
+        }.toTypedArray()
+        runCatching {
+            context.contentResolver.query(
+                col,
+                projection,
+                "${MediaStore.Audio.Media.SIZE} > 0",
+                null,
+                "${MediaStore.Audio.Media.DATE_MODIFIED} DESC"
+            )?.use { c ->
+                val idIdx = c.getColumnIndex(MediaStore.Audio.Media._ID)
+                val nameIdx = c.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
+                val sizeIdx = c.getColumnIndex(MediaStore.Audio.Media.SIZE)
+                val modIdx = c.getColumnIndex(MediaStore.Audio.Media.DATE_MODIFIED)
+                val mimeIdx = c.getColumnIndex(MediaStore.Audio.Media.MIME_TYPE)
+                val durIdx = c.getColumnIndex(MediaStore.Audio.Media.DURATION)
+                val artistIdx = c.getColumnIndex(MediaStore.Audio.Media.ARTIST)
+                val relIdx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    c.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
+                } else -1
+                while (c.moveToNext() && out.size < MAX_DOCS) {
+                    val name = if (nameIdx >= 0) c.getString(nameIdx).orEmpty() else continue
+                    if (name.isBlank()) continue
+                    val id = if (idIdx >= 0) c.getLong(idIdx) else continue
+                    val size = if (sizeIdx >= 0) c.getLong(sizeIdx).coerceAtLeast(0L) else 0L
+                    val modSec = if (modIdx >= 0) c.getLong(modIdx) else 0L
+                    val mime = if (mimeIdx >= 0) c.getString(mimeIdx).orEmpty() else ""
+                    val durSec = if (durIdx >= 0) (c.getLong(durIdx) / 1000L).coerceAtLeast(0L) else 0L
+                    val artist = if (artistIdx >= 0) c.getString(artistIdx)?.takeIf { it.isNotBlank() && it != "<unknown>" } else null
+                    val folder = if (relIdx >= 0) c.getString(relIdx).orEmpty().trimEnd('/') else "Music"
+                    out.add(
+                        DeviceDocument(
+                            uri = ContentUris.withAppendedId(col, id),
+                            name = name,
+                            sizeBytes = size,
+                            lastModifiedSec = modSec,
+                            mimeType = mime.ifBlank { mimeFallback(DocumentCategory.AUDIO, name) },
+                            category = DocumentCategory.AUDIO,
+                            folderLabel = folder.ifBlank { "Music" },
+                            durationSec = durSec,
+                            artist = artist
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private fun queryMediaStoreVideo(context: Context, out: MutableList<DeviceDocument>) {
+        val col = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+        } else {
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        }
+        val projection = buildList {
+            add(MediaStore.Video.Media._ID)
+            add(MediaStore.Video.Media.DISPLAY_NAME)
+            add(MediaStore.Video.Media.SIZE)
+            add(MediaStore.Video.Media.DATE_MODIFIED)
+            add(MediaStore.Video.Media.MIME_TYPE)
+            add(MediaStore.Video.Media.DURATION)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                add(MediaStore.Video.Media.RELATIVE_PATH)
+            }
+        }.toTypedArray()
+        runCatching {
+            context.contentResolver.query(
+                col,
+                projection,
+                "${MediaStore.Video.Media.SIZE} > 0",
+                null,
+                "${MediaStore.Video.Media.DATE_MODIFIED} DESC"
+            )?.use { c ->
+                val idIdx = c.getColumnIndex(MediaStore.Video.Media._ID)
+                val nameIdx = c.getColumnIndex(MediaStore.Video.Media.DISPLAY_NAME)
+                val sizeIdx = c.getColumnIndex(MediaStore.Video.Media.SIZE)
+                val modIdx = c.getColumnIndex(MediaStore.Video.Media.DATE_MODIFIED)
+                val mimeIdx = c.getColumnIndex(MediaStore.Video.Media.MIME_TYPE)
+                val durIdx = c.getColumnIndex(MediaStore.Video.Media.DURATION)
+                val relIdx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    c.getColumnIndex(MediaStore.Video.Media.RELATIVE_PATH)
+                } else -1
+                while (c.moveToNext() && out.size < MAX_DOCS) {
+                    val name = if (nameIdx >= 0) c.getString(nameIdx).orEmpty() else continue
+                    if (name.isBlank()) continue
+                    val id = if (idIdx >= 0) c.getLong(idIdx) else continue
+                    val size = if (sizeIdx >= 0) c.getLong(sizeIdx).coerceAtLeast(0L) else 0L
+                    val modSec = if (modIdx >= 0) c.getLong(modIdx) else 0L
+                    val mime = if (mimeIdx >= 0) c.getString(mimeIdx).orEmpty() else ""
+                    val durSec = if (durIdx >= 0) (c.getLong(durIdx) / 1000L).coerceAtLeast(0L) else 0L
+                    val folder = if (relIdx >= 0) c.getString(relIdx).orEmpty().trimEnd('/') else "Movies"
+                    out.add(
+                        DeviceDocument(
+                            uri = ContentUris.withAppendedId(col, id),
+                            name = name,
+                            sizeBytes = size,
+                            lastModifiedSec = modSec,
+                            mimeType = mime.ifBlank { mimeFallback(DocumentCategory.VIDEO, name) },
+                            category = DocumentCategory.VIDEO,
+                            folderLabel = folder.ifBlank { "Movies" },
+                            durationSec = durSec
+                        )
+                    )
+                }
+            }
+        }
     }
 
     private fun queryMediaStoreDocuments(context: Context, out: MutableList<DeviceDocument>) {
@@ -215,25 +347,32 @@ object DocumentsCore {
         docs: List<DeviceDocument>,
         category: DocumentCategory,
         query: String,
-        sort: DocumentSort
+        sort: DocumentSort,
+        onlyStudioFolder: Boolean = false
     ): List<DeviceDocument> {
-        val q = query.trim().lowercase(Locale.ROOT)
+        val q = query.trim().lower()
         val filtered = docs.filter { doc ->
             val catOk = category == DocumentCategory.ALL || doc.category == category
-            val qOk = q.isEmpty() || doc.name.lowercase(Locale.ROOT).contains(q) ||
-                doc.folderLabel.lowercase(Locale.ROOT).contains(q)
-            catOk && qOk
+            val studioOk = !onlyStudioFolder || doc.folderLabel.contains("DT Studio", ignoreCase = true)
+            val qOk = q.isEmpty() || doc.name.lower().contains(q) ||
+                doc.folderLabel.lower().contains(q) ||
+                doc.artist.orEmpty().lower().contains(q)
+            catOk && studioOk && qOk
         }
         return when (sort) {
             DocumentSort.NEWEST -> filtered.sortedByDescending { it.lastModifiedSec }
-            DocumentSort.NAME -> filtered.sortedBy { it.name.lowercase(Locale.ROOT) }
+            DocumentSort.NAME -> filtered.sortedBy { it.name.lower() }
             DocumentSort.SIZE -> filtered.sortedByDescending { it.sizeBytes }
         }
     }
 
+    private fun String.lower(): String = lowercase(Locale.ROOT)
+
     private fun mimeFallback(cat: DocumentCategory, name: String): String {
         val ext = UrlParser.extensionOf(name).lowercase(Locale.ROOT)
         return when (cat) {
+            DocumentCategory.AUDIO -> if (ext == "m4a") "audio/mp4" else if (ext == "wav") "audio/wav" else if (ext == "flac") "audio/flac" else if (ext == "ogg") "audio/ogg" else "audio/mpeg"
+            DocumentCategory.VIDEO -> if (ext == "mkv") "video/x-matroska" else if (ext == "webm") "video/webm" else if (ext == "mov") "video/quicktime" else "video/mp4"
             DocumentCategory.PDF -> "application/pdf"
             DocumentCategory.DOC -> if (ext == "docx") DocxPdfCore.DOCX_MIME else "application/msword"
             DocumentCategory.EXCEL -> if (ext == "csv") "text/csv" else if (ext == "xlsx") {

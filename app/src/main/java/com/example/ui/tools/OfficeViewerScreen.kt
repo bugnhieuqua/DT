@@ -14,7 +14,10 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,12 +70,14 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -81,6 +86,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -118,6 +124,7 @@ fun OfficeViewerDialog(
     )
     val canZoom = mode in setOf(
         OfficeViewMode.PDF,
+        OfficeViewMode.TXT,
         OfficeViewMode.DOCX,
         OfficeViewMode.SPREADSHEET,
         OfficeViewMode.PPTX
@@ -128,6 +135,7 @@ fun OfficeViewerDialog(
     var matchTotal by remember { mutableIntStateOf(0) }
     var matchCurrent by remember { mutableIntStateOf(0) }
     var zoomScale by remember { mutableFloatStateOf(1f) }
+    var buttonZoomSeq by remember { mutableIntStateOf(0) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var allowOversized by remember(doc.uri) { mutableStateOf(!OfficeViewerCore.isOversized(doc.sizeBytes)) }
 
@@ -153,7 +161,9 @@ fun OfficeViewerDialog(
         wv.evaluateJavascript("window.dtFind && window.dtFind($quoted)") { res -> parseHitResult(res) }
     }
 
-    LaunchedEffect(zoomScale, webViewRef) {
+    // Only apply explicit CSS zoom when +/- buttons are tapped so native WebView pinch stays fluid
+    LaunchedEffect(buttonZoomSeq, webViewRef) {
+        if (buttonZoomSeq == 0) return@LaunchedEffect
         val wv = webViewRef ?: return@LaunchedEffect
         wv.evaluateJavascript("window.dtSetZoom && window.dtSetZoom($zoomScale)", null)
     }
@@ -297,6 +307,8 @@ fun OfficeViewerDialog(
                         mode == OfficeViewMode.TXT -> TxtOfflineViewer(
                             uri = doc.uri,
                             searchQuery = searchQuery,
+                            zoomScale = zoomScale,
+                            onZoomChange = { zoomScale = it },
                             onMatchCount = { total ->
                                 matchTotal = total
                                 matchCurrent = if (total > 0) 1 else 0
@@ -319,7 +331,7 @@ fun OfficeViewerDialog(
                 }
 
                 // Bottom zoom bar
-                if (canZoom && (mode == OfficeViewMode.PDF || allowOversized)) {
+                if (canZoom && (mode == OfficeViewMode.PDF || mode == OfficeViewMode.TXT || allowOversized)) {
                     HorizontalDivider(color = colorScheme.outline)
                     Row(
                         modifier = Modifier
@@ -330,7 +342,10 @@ fun OfficeViewerDialog(
                         horizontalArrangement = Arrangement.Center
                     ) {
                         IconButton(
-                            onClick = { zoomScale = (zoomScale - 0.2f).coerceAtLeast(0.6f) },
+                            onClick = {
+                                zoomScale = (zoomScale - 0.2f).coerceAtLeast(0.6f)
+                                buttonZoomSeq++
+                            },
                             modifier = Modifier.size(36.dp)
                         ) { Icon(Icons.Outlined.Remove, contentDescription = "Thu nhỏ") }
                         Text(
@@ -340,7 +355,10 @@ fun OfficeViewerDialog(
                             modifier = Modifier.padding(horizontal = 14.dp)
                         )
                         IconButton(
-                            onClick = { zoomScale = (zoomScale + 0.2f).coerceAtMost(3.0f) },
+                            onClick = {
+                                zoomScale = (zoomScale + 0.2f).coerceAtMost(3.0f)
+                                buttonZoomSeq++
+                            },
                             modifier = Modifier.size(36.dp)
                         ) { Icon(Icons.Outlined.Add, contentDescription = "Phóng to") }
                     }
@@ -441,12 +459,15 @@ private fun OversizedWarningCard(
 private fun TxtOfflineViewer(
     uri: Uri,
     searchQuery: String,
+    zoomScale: Float,
+    onZoomChange: (Float) -> Unit,
     onMatchCount: (Int) -> Unit,
     onCopyText: (String) -> Unit,
     onShowMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
     val colorScheme = MaterialTheme.colorScheme
+    val latestZoom by rememberUpdatedState(zoomScale)
     var content by remember(uri) { mutableStateOf<String?>(null) }
     var loadError by remember(uri) { mutableStateOf<String?>(null) }
 
@@ -496,7 +517,26 @@ private fun TxtOfflineViewer(
         onMatchCount(matchCount)
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    do {
+                        val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                        val pressed = event.changes.count { it.pressed }
+                        if (pressed >= 2) {
+                            val zoomChange = event.calculateZoom()
+                            if (zoomChange != 1f) {
+                                onZoomChange((latestZoom * zoomChange).coerceIn(0.6f, 3.0f))
+                                event.changes.forEach { it.consume() }
+                            }
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
+            }
+    ) {
         when {
             loadError != null -> Text(
                 text = loadError.orEmpty(),
@@ -530,7 +570,10 @@ private fun TxtOfflineViewer(
                     SelectionContainer {
                         Text(
                             text = highlighted,
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = (13f * zoomScale).coerceIn(9f, 36f).sp,
+                                lineHeight = (19f * zoomScale).coerceIn(13f, 52f).sp
+                            ),
                             color = colorScheme.onSurface
                         )
                     }
@@ -593,17 +636,33 @@ private fun PdfRendererViewer(
         derivedStateOf { (listState.firstVisibleItemIndex + 1).coerceAtLeast(1) }
     }
 
+    val latestZoom by rememberUpdatedState(zoomScale)
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .pointerInput(zoomScale) {
-                detectTransformGestures { _, pan, zoom, _ ->
-                    if (zoom != 1f) {
-                        onZoomChange((zoomScale * zoom).coerceIn(0.6f, 3.0f))
-                    }
-                    if (zoomScale > 1.02f) {
-                        panX = (panX + pan.x).coerceIn(-600f * zoomScale, 600f * zoomScale)
-                    }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    do {
+                        val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                        val pressed = event.changes.count { it.pressed }
+                        if (pressed >= 2) {
+                            val zoomChange = event.calculateZoom()
+                            val pan = event.calculatePan()
+                            val nextZoom = (latestZoom * zoomChange).coerceIn(0.6f, 3.0f)
+                            if (zoomChange != 1f) onZoomChange(nextZoom)
+                            if (nextZoom > 1.02f) {
+                                panX = (panX + pan.x).coerceIn(-600f * nextZoom, 600f * nextZoom)
+                            }
+                            event.changes.forEach { it.consume() }
+                        } else if (pressed == 1 && latestZoom > 1.02f) {
+                            val pan = event.calculatePan()
+                            if (kotlin.math.abs(pan.x) > kotlin.math.abs(pan.y) * 1.2f) {
+                                panX = (panX + pan.x).coerceIn(-600f * latestZoom, 600f * latestZoom)
+                            }
+                        }
+                    } while (event.changes.any { it.pressed })
                 }
             }
     ) {

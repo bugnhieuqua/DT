@@ -39,9 +39,16 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.AppUpdateInfo
 import com.example.core.AppUpdater
+import com.example.core.AudioPlayerController
+import com.example.core.AudioTrack
+import com.example.core.DeviceDocument
+import com.example.core.DocumentCategory
+import com.example.core.DocumentsCore
 import com.example.core.DocxPdfCore
+import com.example.core.MediaFormat
 import com.example.core.QueueItem
 import com.example.core.VideoAdvisor
+import com.example.core.queryUriFileMeta
 import com.example.service.FloatingBubbleService
 import com.example.ui.NhacScreen
 import com.example.ui.NhacViewModel
@@ -58,12 +65,18 @@ import com.example.ui.tools.DuplicateFinderViewModel
 import com.example.ui.tools.ImagePdfHubScreen
 import com.example.ui.tools.ImagePdfMode
 import com.example.ui.tools.ImagePdfViewModel
+import com.example.ui.tools.FullAudioPlayerSheet
+import com.example.ui.tools.MiniAudioPlayerBar
+import com.example.ui.tools.OfficeViewerDialog
 import com.example.ui.tools.QrToolScreen
 import com.example.ui.tools.QrToolViewModel
 import com.example.ui.tools.VideoHubScreen
 import com.example.ui.tools.VideoHubViewModel
+import com.example.ui.tools.VideoPlayerDialog
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 open class MainActivity : ComponentActivity() {
 
@@ -79,7 +92,14 @@ open class MainActivity : ComponentActivity() {
 
     private var pendingForceDownloadTab by mutableStateOf(false)
     private var pendingShareHub by mutableStateOf<String?>(null)
+    private var pendingExternalViewRequest by mutableStateOf<Pair<Uri, String>?>(null)
+    private var pendingBubbleDocuments by mutableStateOf(false)
     private var pendingEnableBubbleAfterPermission = false
+    protected var externalViewingVideo by mutableStateOf<DeviceDocument?>(null)
+
+    protected fun requestOpenDocumentsTab() {
+        pendingBubbleDocuments = true
+    }
 
     @Composable
     protected open fun WrapContent(isDarkTheme: Boolean, content: @Composable () -> Unit) {
@@ -106,6 +126,8 @@ open class MainActivity : ComponentActivity() {
             val engineStatus by nhacViewModel.engineStatus.collectAsStateWithLifecycle()
             val sessionState by nhacViewModel.sessionState.collectAsStateWithLifecycle()
             val videoSession by videoHubViewModel.sessionState.collectAsStateWithLifecycle()
+            val audioState by AudioPlayerController.state.collectAsStateWithLifecycle()
+            var showFullAudioSheet by remember { mutableStateOf(false) }
             val scope = rememberCoroutineScope()
 
             // Use persisted theme until ViewModel catches up once, keeping later toggles instant
@@ -171,6 +193,49 @@ open class MainActivity : ComponentActivity() {
             var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
             var isDownloadingUpdate by remember { mutableStateOf(false) }
             var updateDownloadPct by remember { mutableStateOf(0f) }
+            var externalViewingDoc by remember { mutableStateOf<DeviceDocument?>(null) }
+            var openedExternally by remember { mutableStateOf(false) }
+
+            LaunchedEffect(pendingExternalViewRequest) {
+                val req = pendingExternalViewRequest ?: return@LaunchedEffect
+                val (uri, rawMime) = req
+                val doc = withContext(Dispatchers.IO) {
+                    val meta = queryUriFileMeta(this@MainActivity, uri, fallbackName = uri.lastPathSegment ?: "document")
+                    val resolvedMime = rawMime.takeIf { it.isNotBlank() && it != "*/*" && it != "application/octet-stream" }
+                        ?: runCatching { contentResolver.getType(uri) }.getOrNull().orEmpty()
+                    val cat = DocumentsCore.classifyDocument(meta.displayName, resolvedMime) ?: DocumentCategory.TXT
+                    DeviceDocument(
+                        uri = uri,
+                        name = meta.displayName,
+                        sizeBytes = meta.sizeBytes,
+                        lastModifiedSec = 0L,
+                        mimeType = resolvedMime.ifBlank { "application/octet-stream" },
+                        category = cat,
+                        folderLabel = "Bên ngoài"
+                    )
+                }
+                openedExternally = true
+                when (doc.category) {
+                    DocumentCategory.AUDIO -> {
+                        AudioPlayerController.playSingle(
+                            this@MainActivity,
+                            AudioTrack(doc.uri, doc.name, doc.artist, doc.mimeType, doc.durationSec)
+                        )
+                        showFullAudioSheet = true
+                    }
+                    DocumentCategory.VIDEO -> externalViewingVideo = doc
+                    else -> externalViewingDoc = doc
+                }
+                // Clear AFTER IO finishes so Compose does not cancel this LaunchedEffect mid-flight
+                pendingExternalViewRequest = null
+            }
+
+            LaunchedEffect(pendingBubbleDocuments) {
+                if (pendingBubbleDocuments) {
+                    activeHubId = ToolRegistry.TAB_DOCUMENTS
+                    pendingBubbleDocuments = false
+                }
+            }
 
             val triggerUpdateCheck: (Boolean) -> Unit = { manual ->
                 if (!isCheckingUpdate) {
@@ -262,6 +327,73 @@ open class MainActivity : ComponentActivity() {
 
             NhacTheme(darkTheme = effectiveDarkTheme) {
                 WrapContent(isDarkTheme = effectiveDarkTheme) {
+                externalViewingDoc?.let { target ->
+                    OfficeViewerDialog(
+                        doc = target,
+                        isDarkTheme = effectiveDarkTheme,
+                        onClose = {
+                            externalViewingDoc = null
+                            if (openedExternally) {
+                                openedExternally = false
+                                finish()
+                            }
+                        },
+                        onOpenExternal = {
+                            val extIntent = Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(target.uri, target.mimeType)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            try {
+                                startActivity(Intent.createChooser(extIntent, "Mở bằng ứng dụng khác"))
+                            } catch (_: ActivityNotFoundException) {
+                                nhacViewModel.showSnackbar(getString(R.string.no_player_app))
+                            }
+                        },
+                        onShare = { shareUri(target.uri, target.mimeType, target.name) },
+                        onCopyText = ::copyTextToClipboard,
+                        onShowMessage = nhacViewModel::showSnackbar
+                    )
+                }
+                externalViewingVideo?.let { target ->
+                    VideoPlayerDialog(
+                        uri = target.uri,
+                        title = target.name,
+                        mimeType = target.mimeType,
+                        onClose = {
+                            externalViewingVideo = null
+                            if (openedExternally) {
+                                openedExternally = false
+                                finish()
+                            }
+                        },
+                        onOpenExternal = {
+                            val extIntent = Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(target.uri, target.mimeType)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            try {
+                                startActivity(Intent.createChooser(extIntent, "Mở bằng ứng dụng khác"))
+                            } catch (_: ActivityNotFoundException) {
+                                nhacViewModel.showSnackbar(getString(R.string.no_player_app))
+                            }
+                        },
+                        onShare = { shareUri(target.uri, target.mimeType, target.name) }
+                    )
+                }
+                if (showFullAudioSheet && audioState.hasActiveTrack) {
+                    FullAudioPlayerSheet(
+                        state = audioState,
+                        onDismiss = {
+                            showFullAudioSheet = false
+                            if (openedExternally) {
+                                openedExternally = false
+                                finish()
+                            }
+                        },
+                        onOpenExternal = ::openUri,
+                        onShare = ::shareUri
+                    )
+                }
                 availableUpdate?.let { upd ->
                     AlertDialog(
                         onDismissRequest = { if (!isDownloadingUpdate) availableUpdate = null },
@@ -330,7 +462,18 @@ open class MainActivity : ComponentActivity() {
                     onUpdateYtDlp = nhacViewModel::onUpdateYtDlp,
                     onShowMessage = nhacViewModel::showSnackbar,
                     onConsumeSnackbar = nhacViewModel::onConsumeSnackbar,
-                    isFloatingPanel = isFloatingPanel
+                    isFloatingPanel = isFloatingPanel,
+                    miniPlayer = if (audioState.hasActiveTrack) {
+                        {
+                            MiniAudioPlayerBar(
+                                state = audioState,
+                                onExpand = { showFullAudioSheet = true },
+                                onTogglePlay = AudioPlayerController::togglePlayPause,
+                                onNext = { AudioPlayerController.skipNext(fromCompletion = false) },
+                                onClose = AudioPlayerController::stop
+                            )
+                        }
+                    } else null
                 ) { hubId ->
                     when (hubId) {
                         ToolRegistry.TAB_DOWNLOAD -> NhacScreen(
@@ -420,6 +563,10 @@ open class MainActivity : ComponentActivity() {
                                 }
                                 selectHub(ToolRegistry.TAB_IMAGE_PDF, mode.hint)
                             },
+                            onSendToVideoHub = { hint, uri ->
+                                videoHubViewModel.onVideosPicked(listOf(uri), replaceSingle = true)
+                                selectHub(ToolRegistry.TAB_VIDEO, hint)
+                            },
                             onShowMessage = nhacViewModel::showSnackbar
                         )
                         else -> MoreToolsScreen(
@@ -475,6 +622,13 @@ open class MainActivity : ComponentActivity() {
         if (intent == null) return
         val action = intent.action
         val type = intent.type.orEmpty()
+        if (action == Intent.ACTION_VIEW) {
+            val dataUri = intent.data ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+            if (dataUri != null && (dataUri.scheme == "content" || dataUri.scheme == "file")) {
+                pendingExternalViewRequest = dataUri to type
+            }
+            return
+        }
         if (action == Intent.ACTION_SEND && type == "text/plain") {
             val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
             if (!sharedText.isNullOrBlank()) {
@@ -571,7 +725,23 @@ open class MainActivity : ComponentActivity() {
 
     private fun openMediaItem(item: QueueItem) {
         val uri = item.outputUri ?: return
-        openUri(uri, item.format.mimeType)
+        val name = item.savedDisplayName ?: item.title
+        if (item.format == MediaFormat.MP3) {
+            AudioPlayerController.playSingle(
+                this,
+                AudioTrack(uri = uri, title = name, mimeType = item.format.mimeType)
+            )
+        } else {
+            externalViewingVideo = DeviceDocument(
+                uri = uri,
+                name = name,
+                sizeBytes = item.fileSizeBytes ?: 0L,
+                lastModifiedSec = 0L,
+                mimeType = item.format.mimeType,
+                category = DocumentCategory.VIDEO,
+                folderLabel = item.savedFolderLabel ?: "DT Studio"
+            )
+        }
     }
 
     private fun shareMediaItem(item: QueueItem) {

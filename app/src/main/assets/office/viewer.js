@@ -27,7 +27,7 @@
 
   window.dtSetZoom = function (scale) {
     var clamped = Math.max(0.5, Math.min(3.0, Number(scale) || 1.0));
-    stage.style.zoom = String(clamped);
+    stage.style.zoom = Math.abs(clamped - 1.0) < 0.01 ? "" : String(clamped);
     return clamped;
   };
 

@@ -440,4 +440,34 @@ class StudioCoreUnitTest {
         assertTrue(com.example.core.OfficeViewerCore.isOversized(30L * 1024L * 1024L))
         assertFalse(com.example.core.OfficeViewerCore.isOversized(5L * 1024L * 1024L))
     }
+
+    @Test
+    fun documentsAndAudioPlayer_classifyMediaAndComputeQueueIndexes() {
+        assertEquals(com.example.core.DocumentCategory.AUDIO, com.example.core.DocumentsCore.classifyDocument("song.MP3"))
+        assertEquals(com.example.core.DocumentCategory.AUDIO, com.example.core.DocumentsCore.classifyDocument("voice.m4a"))
+        assertEquals(com.example.core.DocumentCategory.AUDIO, com.example.core.DocumentsCore.classifyDocument("beat.flac"))
+        assertEquals(com.example.core.DocumentCategory.VIDEO, com.example.core.DocumentsCore.classifyDocument("clip.mp4"))
+        assertEquals(com.example.core.DocumentCategory.VIDEO, com.example.core.DocumentsCore.classifyDocument("movie.mkv"))
+
+        val docs = listOf(
+            com.example.core.DeviceDocument(Uri.parse("content://t/1"), "a.mp3", 10, 100, "audio/mpeg", com.example.core.DocumentCategory.AUDIO, "Music/DT Studio"),
+            com.example.core.DeviceDocument(Uri.parse("content://t/2"), "b.mp3", 10, 200, "audio/mpeg", com.example.core.DocumentCategory.AUDIO, "Music/Other")
+        )
+        val studioOnly = com.example.core.DocumentsCore.filterAndSort(
+            docs, com.example.core.DocumentCategory.AUDIO, "", com.example.core.DocumentSort.NEWEST, onlyStudioFolder = true
+        )
+        assertEquals(listOf("a.mp3"), studioOnly.map { it.name })
+
+        assertEquals(1, com.example.core.AudioPlayerController.computeNextIndex(0, 3, com.example.core.RepeatMode.OFF, false, true))
+        assertNull(com.example.core.AudioPlayerController.computeNextIndex(2, 3, com.example.core.RepeatMode.OFF, false, true))
+        assertEquals(0, com.example.core.AudioPlayerController.computeNextIndex(2, 3, com.example.core.RepeatMode.ALL, false, true))
+        assertEquals(1, com.example.core.AudioPlayerController.computeNextIndex(0, 3, com.example.core.RepeatMode.OFF, true, true) { 0 })
+        assertEquals(2, com.example.core.AudioPlayerController.computePrevIndex(0, 3))
+        assertEquals(2.0f, com.example.core.AudioPlayerController.clampPlaybackSpeed(5.0f), 0.001f)
+        assertEquals(0.5f, com.example.core.AudioPlayerController.clampPlaybackSpeed(0.1f), 0.001f)
+        assertEquals("01:05", com.example.core.AudioPlayerController.formatDurationMs(65_000L))
+        assertEquals("1:01:01", com.example.core.AudioPlayerController.formatDurationMs(3_661_000L))
+        assertTrue(ToolRegistry.searchTools("nghe nhac").any { it.parentHubId == ToolRegistry.TAB_DOCUMENTS })
+        assertTrue(ToolRegistry.searchTools("xem video").any { it.parentHubId == ToolRegistry.TAB_DOCUMENTS })
+    }
 }

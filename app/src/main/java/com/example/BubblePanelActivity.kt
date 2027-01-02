@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.FolderCopy
 import androidx.compose.material.icons.outlined.OpenInFull
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -159,7 +160,20 @@ class BubblePanelActivity : MainActivity() {
                         }
                     }
 
-                    Spacer(modifier = Modifier.size(38.dp))
+                    IconButton(
+                        onClick = { requestOpenDocumentsTab() },
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.42f))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.FolderCopy,
+                            contentDescription = "Mở Tài liệu & Office",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
 
                 // Small Messenger pointer connecting docked bubble down into the card
